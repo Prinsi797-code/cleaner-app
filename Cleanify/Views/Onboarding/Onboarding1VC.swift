@@ -21,6 +21,11 @@ class Onboarding1VC: UIViewController {
     // Continue Button
     private let nextButton = UIButton(type: .system)
     
+    // Banner Ad
+    private let bannerContainerView = UIView()
+    private var bannerHeightConstraint: NSLayoutConstraint!
+    private var bannerAdHelper: CommonBannerAdHelper?
+    
     private var deviceName: String {
         return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
     }
@@ -30,6 +35,9 @@ class Onboarding1VC: UIViewController {
         view.backgroundColor = .systemBackground
         setupUI()
         setupConstraints()
+        
+        bannerAdHelper = CommonBannerAdHelper(containerView: bannerContainerView, viewController: self, heightConstraint: bannerHeightConstraint)
+        bannerAdHelper?.fetchRemoteConfigAndLoadBannerAd()
     }
     
     override func viewDidAppear(_ animated: Bool) {
@@ -128,14 +136,27 @@ class Onboarding1VC: UIViewController {
         nextButton.translatesAutoresizingMaskIntoConstraints = false
         nextButton.addTarget(self, action: #selector(didTapNext), for: .touchUpInside)
         contentView.addSubview(nextButton)
+        
+        // Banner Ad Container
+        bannerContainerView.translatesAutoresizingMaskIntoConstraints = false
+        bannerContainerView.backgroundColor = .clear
+        bannerContainerView.isHidden = true
+        view.addSubview(bannerContainerView)
     }
     
     private func setupConstraints() {
+        bannerHeightConstraint = bannerContainerView.heightAnchor.constraint(equalToConstant: 0)
+        
         NSLayoutConstraint.activate([
+            bannerContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bannerContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bannerContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            bannerHeightConstraint,
+            
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bannerContainerView.topAnchor),
             
             contentView.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
             contentView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
@@ -177,7 +198,7 @@ class Onboarding1VC: UIViewController {
             nextButton.topAnchor.constraint(equalTo: highlightContainer.bottomAnchor, constant: 40),
             nextButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             nextButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
-            nextButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -48),
+            nextButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -28),
             nextButton.heightAnchor.constraint(equalToConstant: 56)
         ])
     }

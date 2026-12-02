@@ -79,6 +79,9 @@ class ScanViewController: UIViewController {
     private var minTimeProgress: CGFloat = 0.0
     private var visualProgressTimer: Timer?
     private var visualProgress: CGFloat = 0.0
+    private var lastHapticPercent: Int = -1
+    private var lastHapticTime: TimeInterval = 0
+    private let scanHapticGenerator = UIImpactFeedbackGenerator(style: .light)
     
     // Real Data Properties
     private var realHealthScore = 100
@@ -306,7 +309,9 @@ class ScanViewController: UIViewController {
         ringsContainerView.isUserInteractionEnabled = false
         contentView.addSubview(ringsContainerView)
         
-        ringsTopConstraint = ringsContainerView.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 100)
+        let isSmallScreen = UIScreen.main.bounds.height < 750
+        let idleTopGap: CGFloat = isSmallScreen ? 16 : (UIScreen.main.bounds.height < 820 ? 32 : 60)
+        ringsTopConstraint = ringsContainerView.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: idleTopGap)
         ringsTopConstraint.isActive = true
 
         let center = CGPoint(x: 160, y: 160) // 320x320 container
@@ -394,11 +399,10 @@ class ScanViewController: UIViewController {
             scanIcon.heightAnchor.constraint(equalToConstant: 28),
 
             // Bottom Metrics stack row
-            metricsStackView.topAnchor.constraint(equalTo: ringsContainerView.bottomAnchor, constant: 24),
+            metricsStackView.topAnchor.constraint(equalTo: ringsContainerView.bottomAnchor, constant: 16),
             metricsStackView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
 
-            
-            statusStackView.topAnchor.constraint(equalTo: metricsStackView.bottomAnchor, constant: 24),
+            statusStackView.topAnchor.constraint(equalTo: metricsStackView.bottomAnchor, constant: 16),
             statusStackView.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
             statusStackView.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 24),
             statusStackView.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -24),
@@ -440,7 +444,9 @@ class ScanViewController: UIViewController {
         statusLabel.text = "Tap the scan button to start scanning your \(deviceName)"
         shieldIcon.isHidden = false
         
-        scrollView.isScrollEnabled = false
+        let isSmallScreen = UIScreen.main.bounds.height < 750
+        ringsTopConstraint.constant = isSmallScreen ? 16 : (UIScreen.main.bounds.height < 820 ? 32 : 60)
+        scrollView.isScrollEnabled = isSmallScreen
         
         DispatchQueue.main.async { [weak self] in
             self?.startIdleBreathingAnimation()
@@ -486,7 +492,7 @@ class ScanViewController: UIViewController {
         let rotation = CABasicAnimation(keyPath: "transform.rotation.z")
         rotation.fromValue = 0
         rotation.toValue = CGFloat.pi * 2
-        rotation.duration = 14
+        rotation.duration = 18
         rotation.repeatCount = .infinity
         outerRingLayer.add(rotation, forKey: "rotate")
         
@@ -521,10 +527,8 @@ class ScanViewController: UIViewController {
 
     private func setAuraScanning(_ scanning: Bool) {
         UIView.animate(withDuration: 0.4) {
-            // Speed up rotation when scanning
-            self.outerRingLayer.speed = scanning ? 3.0 : 1.0
-            
-            
+            // Smooth, slow rotation when scanning (not fast)
+            self.outerRingLayer.speed = scanning ? 1.0 : 0.6
         }
     }
 
@@ -538,13 +542,64 @@ class ScanViewController: UIViewController {
         guard !isScanning else { return }
         
         if !PremiumManager.shared.isPremium {
-            if let lastScanDate = UserDefaults.standard.object(forKey: "lastScanDate") as? Date {
+            // Retrieve last scan date: check Keychain first (persists across app reinstall), fallback to UserDefaults
+            let keychainDate = KeychainHelper.shared.getDate(forKey: "lastScanDate")
+            let userDefaultsDate = UserDefaults.standard.object(forKey: "lastScanDate") as? Date
+            
+            // Use whichever date is more recent (or whichever exists)
+            var lastScanDate: Date? = nil
+            if let kd = keychainDate, let ud = userDefaultsDate {
+                lastScanDate = max(kd, ud)
+            } else {
+                lastScanDate = keychainDate ?? userDefaultsDate
+            }
+            
+            if let lastScan = lastScanDate {
                 let calendar = Calendar.current
                 let now = Date()
-                if let nextAllowedDate = calendar.date(byAdding: .day, value: 7, to: lastScanDate), now < nextAllowedDate {
+                
+                // Clock tampering defense: if device date is set before lastScan, block it
+                if now < lastScan {
                     let alert = UIAlertController(
                         title: "Weekly Scan Limit",
-                        message: "Free users can only scan once a week. Upgrade to Premium for unlimited scans!",
+                        message: "Free users can only scan once a week. Your device clock appears incorrect. Upgrade to Premium for unlimited scans!",
+                        preferredStyle: .alert
+                    )
+                    alert.addAction(UIAlertAction(title: "Upgrade to Premium", style: .default, handler: { [weak self] _ in
+                        self?.didTapPremium()
+                    }))
+                    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                    present(alert, animated: true)
+                    return
+                }
+                
+                if let nextAllowedDate = calendar.date(byAdding: .day, value: 7, to: lastScan), now < nextAllowedDate {
+                    let components = calendar.dateComponents([.day, .hour, .minute], from: now, to: nextAllowedDate)
+                    let remainingDays = components.day ?? 0
+                    let remainingHours = components.hour ?? 0
+                    let remainingMinutes = components.minute ?? 0
+                    
+                    let timeRemainingText: String
+                    if remainingDays > 1 {
+                        timeRemainingText = "\(remainingDays) days"
+                    } else if remainingDays == 1 {
+                        timeRemainingText = remainingHours > 0 ? "1 day, \(remainingHours) hours" : "1 day"
+                    } else if remainingHours > 0 {
+                        timeRemainingText = remainingMinutes > 0 ? "\(remainingHours) hours, \(remainingMinutes) mins" : "\(remainingHours) hours"
+                    } else {
+                        timeRemainingText = "\(max(1, remainingMinutes)) minutes"
+                    }
+                    
+                    let dateFormatter = DateFormatter()
+                    dateFormatter.dateStyle = .medium
+                    dateFormatter.timeStyle = .short
+                    let nextDateFormatted = dateFormatter.string(from: nextAllowedDate)
+                    
+                    let message = "Free users can only scan once a week.\n\n⏳ Next scan available in: \(timeRemainingText)\n📅 Date: \(nextDateFormatted)\n\nUpgrade to Premium for unlimited scans without waiting!"
+                    
+                    let alert = UIAlertController(
+                        title: "Weekly Scan Limit",
+                        message: message,
                         preferredStyle: .alert
                     )
                     alert.addAction(UIAlertAction(title: "Upgrade to Premium", style: .default, handler: { [weak self] _ in
@@ -595,9 +650,14 @@ class ScanViewController: UIViewController {
         targetProgress = 0.0
         minTimeProgress = 0.0
         visualProgress = 0.0
+        lastHapticPercent = -1
+        lastHapticTime = CACurrentMediaTime()
+        scanHapticGenerator.prepare()
         
         if !PremiumManager.shared.isPremium {
-            UserDefaults.standard.set(Date(), forKey: "lastScanDate")
+            let now = Date()
+            UserDefaults.standard.set(now, forKey: "lastScanDate")
+            KeychainHelper.shared.save(key: "lastScanDate", date: now)
         }
         
         stopIdleAnimations()
@@ -610,7 +670,8 @@ class ScanViewController: UIViewController {
 
         scanIcon.isHidden = true // hide the sparkles icon to focus on visual progress
         
-        ringsTopConstraint.constant = 100
+        let isSmallScreen = UIScreen.main.bounds.height < 750
+        ringsTopConstraint.constant = isSmallScreen ? 20 : (UIScreen.main.bounds.height < 820 ? 36 : 64)
         scrollView.setContentOffset(.zero, animated: true)
         
         UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.5, options: .curveEaseOut, animations: {
@@ -618,6 +679,7 @@ class ScanViewController: UIViewController {
             self.view.layoutIfNeeded()
         })
 
+        progressRing.alpha = 1.0
         progressRing.isHidden = false
         progressRing.setProgress(0.0, animated: false)
 
@@ -630,32 +692,87 @@ class ScanViewController: UIViewController {
         swipePromoBanner.isHidden = true
         swipePromoBanner.alpha = 0
         
-        // Enforce smooth visual progress matching real scan, but taking at least 5.0 seconds
-        var tickCount = 0
-        visualProgressTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
+        // Initial soft target to kick off smooth progress immediately
+        targetProgress = 0.08
+        
+        // Liquid smooth 30 FPS timer — updates ring directly without CoreAnimation stutter
+        let timer = Timer(timeInterval: 0.033, repeats: true) { [weak self] timer in
             guard let self = self else { return }
-            self.minTimeProgress += 0.01
-            if self.minTimeProgress > 1.0 { self.minTimeProgress = 1.0 }
             
-            self.visualProgress = min(self.targetProgress, self.minTimeProgress)
+            if self.targetProgress >= 1.0 {
+                // Background scans have completed! Finish smoothly to 100%
+                let diff = 1.0 - self.visualProgress
+                if diff <= 0.008 {
+                    self.visualProgress = 1.0
+                } else {
+                    // Smoothly close the remaining distance (approx 0.3-0.5s to hit 100%)
+                    let step = max(0.004, diff * 0.16)
+                    self.visualProgress = min(1.0, self.visualProgress + step)
+                }
+            } else {
+                // Background scans are actively running — cap visual progress at 95%
+                // so user NEVER sits at 99% while background tasks are still working
+                let maxRunningProgress: CGFloat = 0.95
+                let effectiveTarget = min(maxRunningProgress, self.targetProgress)
+                let diff = effectiveTarget - self.visualProgress
+                
+                var step: CGFloat = 0.0
+                if diff > 0.001 {
+                    step = min(0.005, max(0.0015, diff * 0.06))
+                } else if self.visualProgress < maxRunningProgress {
+                    // Keep ring alive with a subtle crawl so it never looks frozen
+                    step = 0.0006
+                }
+                self.visualProgress = min(maxRunningProgress, self.visualProgress + step)
+            }
             
-            tickCount += 1
-            if tickCount % 2 == 0 {
-                let generator = UIImpactFeedbackGenerator(style: .medium)
-                generator.prepare()
-                generator.impactOccurred()
+            let currentPercent = min(100, Int(self.visualProgress * 100))
+            
+            // Update the circular progress ring directly on each timer frame (animated: false prevents CABasicAnimation stutter)
+            self.progressRing.setProgress(self.visualProgress, animated: false)
+            
+            // Rhythmic haptic: synchronized with percentage advances with minimum 160ms spacing
+            let now = CACurrentMediaTime()
+            if currentPercent >= self.lastHapticPercent + 2 && currentPercent < 100 && (now - self.lastHapticTime) >= 0.16 {
+                self.lastHapticPercent = currentPercent
+                self.lastHapticTime = now
+                self.scanHapticGenerator.prepare()
+                self.scanHapticGenerator.impactOccurred(intensity: 0.5)
             }
             
             if self.visualProgress >= 1.0 {
                 self.visualProgress = 1.0
                 timer.invalidate()
                 self.visualProgressTimer = nil
-                self.completeScanningFlow()
-            } else {
-                self.progressRing.setProgress(self.visualProgress, animated: true)
                 
+                // Explicitly fill ring to 100%
+                self.progressRing.setProgress(1.0, animated: false)
+                
+                // Display 100% COMPLETED clearly so the user sees the final milestone
+                let combined = NSMutableAttributedString()
+                combined.append(NSAttributedString(string: "100%\n", attributes: [
+                    .font: UIFont.roundedFont(ofSize: 34, weight: .bold),
+                    .foregroundColor: UIColor.white
+                ]))
+                combined.append(NSAttributedString(string: "COMPLETED", attributes: [
+                    .font: UIFont.roundedFont(ofSize: 11, weight: .bold),
+                    .foregroundColor: self.accentGreen
+                ]))
+                self.scanTextLabel.attributedText = combined
+                self.statusLabel.text = "Scan Completed!"
+                
+                // Crisp success completion haptic
+                let notificationGenerator = UINotificationFeedbackGenerator()
+                notificationGenerator.prepare()
+                notificationGenerator.notificationOccurred(.success)
+                
+                // Stay at 100% for 0.6s so user sees the milestone, then transition
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                    self?.completeScanningFlow()
+                }
+            } else {
                 // Attributed string showing visual percentage inside button
-                let percentText = "\(Int(self.visualProgress * 100))%"
+                let percentText = "\(currentPercent)%"
                 let combined = NSMutableAttributedString()
                 combined.append(NSAttributedString(string: "\(percentText)\n", attributes: [
                     .font: UIFont.roundedFont(ofSize: 34, weight: .bold),
@@ -668,32 +785,37 @@ class ScanViewController: UIViewController {
                 self.scanTextLabel.attributedText = combined
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        self.visualProgressTimer = timer
 
         // Trigger real scanner tasks in background
         PhotoScanManager.shared.scanPhotoLibrary(progressHandler: { [weak self] msg, prog in
             DispatchQueue.main.async {
-                self?.targetProgress = CGFloat(prog) * 0.70
+                self?.targetProgress = max(self?.targetProgress ?? 0, 0.05 + CGFloat(prog) * 0.65)
                 self?.statusLabel.text = msg
             }
         }, completion: { [weak self] in
             guard let self = self else { return }
             VideoScanManager.shared.scanVideoLibrary(progressHandler: { [weak self] msg, prog in
                 DispatchQueue.main.async {
-                    self?.targetProgress = 0.70 + CGFloat(prog) * 0.20
+                    self?.targetProgress = max(self?.targetProgress ?? 0, 0.70 + CGFloat(prog) * 0.18)
                     self?.statusLabel.text = msg
                 }
             }, completion: { [weak self] in
                 guard let self = self else { return }
                 ContactScanManager.shared.scanContacts(progressHandler: { [weak self] msg, prog in
                     DispatchQueue.main.async {
-                        self?.targetProgress = 0.90 + CGFloat(prog) * 0.10
+                        self?.targetProgress = max(self?.targetProgress ?? 0, 0.88 + CGFloat(prog) * 0.10)
                         self?.statusLabel.text = msg
                     }
                 }, completion: { [weak self] in
-                    DispatchQueue.main.async {
+                    // Save to disk asynchronously so we never hitch or freeze the UI thread
+                    DispatchQueue.global(qos: .utility).async {
                         PhotoScanManager.shared.saveToDisk()
                         VideoScanManager.shared.saveToDisk()
                         ContactScanManager.shared.saveToDisk()
+                    }
+                    DispatchQueue.main.async {
                         self?.targetProgress = 1.0
                         self?.statusLabel.text = "Finalizing storage calculations..."
                     }
@@ -762,17 +884,15 @@ class ScanViewController: UIViewController {
     }
 
     private func completeScanningFlow() {
-        AudioServicesPlayAlertSound(SystemSoundID(kSystemSoundID_Vibrate))
-        
         isScanning = false
         setAuraScanning(false)
         
         ringsTopConstraint.constant = 16
-        UIView.animate(withDuration: 0.4, delay: 0.2, options: .curveEaseOut, animations: {
+        UIView.animate(withDuration: 0.5, delay: 0.0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3, options: .curveEaseOut, animations: {
             self.scanButton.transform = .identity
             self.updateDashboardStats()
             self.statusLabel.text = "Optimization Completed"
-            self.progressRing.isHidden = true
+            self.progressRing.alpha = 0
             
             self.scanIcon.isHidden = true
             self.scanTextLabel.isHidden = false
@@ -783,6 +903,8 @@ class ScanViewController: UIViewController {
             self.metricsStackView.isHidden = false
             self.metricsStackView.alpha = 1
         }, completion: { [weak self] _ in
+            self?.progressRing.isHidden = true
+            self?.progressRing.alpha = 1.0
             self?.revealResults()
             self?.startPulsingAnimation()
         })

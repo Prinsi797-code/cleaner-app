@@ -23,8 +23,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         Analytics.setAnalyticsCollectionEnabled(true)
         Analytics.logEvent(AnalyticsEventAppOpen, parameters: nil)
         
-        // Initialize AdMob SDK & fetch App Open Ad
+        // Initialize AdMob SDK & fetch Ads
         MobileAds.shared.start(completionHandler: nil)
+        AdManager.shared.initializeSDK()
         AppOpenAdManager.shared.fetchAndLoadAd()
         return true
     }

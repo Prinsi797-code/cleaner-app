@@ -21,6 +21,9 @@ class PhotoScanManager {
     
     private init() {}
     
+    // Reuse CIContext — creating one per photo is expensive
+    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    
     
     var allPhotos: [PHAsset] = []
     var screenshots: [PHAsset] = []
@@ -218,26 +221,41 @@ class PhotoScanManager {
             self.livePhotos = tempLivePhotos
             self.burstPhotos = tempBurstPhotos
             
-            // 1.5 Scan for Blurry Photos
+            // 1.5 Scan for Blurry Photos — concurrent for speed
             progressHandler("Scanning for blurry photos...", 0.2)
-            var tempBlurry: [PHAsset] = []
             
-            // Limit to a subset if library is huge to prevent long wait times, but for accuracy we scan all standard photos (skip videos/bursts for speed).
-            for (index, asset) in tempPhotos.enumerated() {
-                if index % 10 == 0 {
-                    let ratio = Double(index) / Double(tempPhotos.count)
-                    progressHandler("Checking blur (\(Int(ratio * 100))%)...", 0.2 + (ratio * 0.2))
-                }
-                
-                // Skip if it's a screenshot or represents burst, as they are mostly sharp or handled separately
-                if asset.mediaSubtypes.contains(.photoScreenshot) { continue }
-                
-                if let cgImage = self.getCGImage(for: asset) {
-                    if self.isBlurry(cgImage: cgImage) {
-                        tempBlurry.append(asset)
+            // Filter out screenshots first to avoid unnecessary work
+            let photosToCheck = tempPhotos.filter { !$0.mediaSubtypes.contains(.photoScreenshot) }
+            let blurryFlags = UnsafeMutablePointer<Bool>.allocate(capacity: photosToCheck.count)
+            blurryFlags.initialize(repeating: false, count: photosToCheck.count)
+            
+            let totalBlurCount = photosToCheck.count
+            let blurProgressLock = NSLock()
+            var blurDoneCount = 0
+            
+            DispatchQueue.concurrentPerform(iterations: totalBlurCount) { index in
+                autoreleasepool {
+                    if let cgImage = self.getCGImage(for: photosToCheck[index]) {
+                        if self.isBlurry(cgImage: cgImage) {
+                            blurryFlags[index] = true
+                        }
+                    }
+                    blurProgressLock.lock()
+                    blurDoneCount += 1
+                    let done = blurDoneCount
+                    blurProgressLock.unlock()
+                    if done % 50 == 0 {
+                        let ratio = Double(done) / Double(totalBlurCount)
+                        progressHandler("Checking blur (\(Int(ratio * 100))%)...", 0.2 + (ratio * 0.2))
                     }
                 }
             }
+            
+            var tempBlurry: [PHAsset] = []
+            for i in 0..<totalBlurCount {
+                if blurryFlags[i] { tempBlurry.append(photosToCheck[i]) }
+            }
+            blurryFlags.deallocate()
             self.blurryPhotos = tempBlurry
             
             // 2. Find Duplicates
@@ -297,18 +315,64 @@ class PhotoScanManager {
             timeGroups.append(currentGroup)
         }
         
-        // Feature print cache to save computations
+        // Pre-compute all FeaturePrints concurrently for groups with 2+ photos
+        // This is the biggest speedup — Vision ML runs on all CPU cores in parallel
+        progressHandler("Generating image fingerprints...", 0.4)
+        
+        let groupsToProcess = timeGroups.filter { $0.count >= 2 }
+        let allAssetsToFingerprint = groupsToProcess.flatMap { $0 }
+        
+        let printLock = NSLock()
         var printCache: [String: VNFeaturePrintObservation] = [:]
+        var fpDoneCount = 0
+        let totalFP = allAssetsToFingerprint.count
         
-        let totalGroupCount = timeGroups.count
+        DispatchQueue.concurrentPerform(iterations: totalFP) { index in
+            autoreleasepool {
+                let asset = allAssetsToFingerprint[index]
+                let key = asset.localIdentifier
+                
+                // Skip if already cached (duplicate asset across groups)
+                printLock.lock()
+                let alreadyCached = printCache[key] != nil
+                printLock.unlock()
+                if alreadyCached { return }
+                
+                if let cgImage = self.getCGImage(for: asset) {
+                    let requestHandler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+                    let request = VNGenerateImageFeaturePrintRequest()
+                    do {
+                        try requestHandler.perform([request])
+                        if let observation = request.results?.first as? VNFeaturePrintObservation {
+                            printLock.lock()
+                            printCache[key] = observation
+                            printLock.unlock()
+                        }
+                    } catch {
+                        print("Vision request failed for asset \(key): \(error)")
+                    }
+                }
+                
+                printLock.lock()
+                fpDoneCount += 1
+                let done = fpDoneCount
+                printLock.unlock()
+                if done % 30 == 0 {
+                    let ratio = Double(done) / Double(totalFP)
+                    progressHandler("Generating fingerprints (\(Int(ratio * 100))%)...", 0.4 + (ratio * 0.3))
+                }
+            }
+        }
         
-        for (gIndex, group) in timeGroups.enumerated() {
-            if group.count < 2 { continue }
-            
+        // Now compare within each group — sequential (fast since prints are cached)
+        progressHandler("Comparing photos...", 0.7)
+        let totalGroupCount = groupsToProcess.count
+        
+        for (gIndex, group) in groupsToProcess.enumerated() {
             // Update progress occasionally
             if gIndex % 5 == 0 {
                 let ratio = Double(gIndex) / Double(totalGroupCount)
-                let pct = 0.4 + (ratio * 0.5)
+                let pct = 0.7 + (ratio * 0.2)
                 progressHandler("Analyzing similarities (\(Int(ratio * 100))%)...", pct)
             }
             
@@ -318,7 +382,7 @@ class PhotoScanManager {
                 let assetA = group[i]
                 if matchedAssetIds.contains(assetA.localIdentifier) { continue }
                 
-                guard let printA = getFeaturePrint(for: assetA, cache: &printCache) else { continue }
+                guard let printA = printCache[assetA.localIdentifier] else { continue }
                 
                 var currentDuplicates: [PHAsset] = []
                 var currentSimilars: [PHAsset] = []
@@ -327,7 +391,7 @@ class PhotoScanManager {
                     let assetB = group[j]
                     if matchedAssetIds.contains(assetB.localIdentifier) { continue }
                     
-                    guard let printB = getFeaturePrint(for: assetB, cache: &printCache) else { continue }
+                    guard let printB = printCache[assetB.localIdentifier] else { continue }
                     
                     var distance: Float = 100.0
                     do {
@@ -363,30 +427,6 @@ class PhotoScanManager {
         self.similarGroups = similarsTemp
     }
     
-    private func getFeaturePrint(for asset: PHAsset, cache: inout [String: VNFeaturePrintObservation]) -> VNFeaturePrintObservation? {
-        let key = asset.localIdentifier
-        if let cached = cache[key] {
-            return cached
-        }
-        
-        guard let cgImage = getCGImage(for: asset) else { return nil }
-        
-        let requestHandler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-        let request = VNGenerateImageFeaturePrintRequest()
-        
-        do {
-            try requestHandler.perform([request])
-            if let observation = request.results?.first as? VNFeaturePrintObservation {
-                cache[key] = observation
-                return observation
-            }
-        } catch {
-            print("Vision request failed for asset \(key): \(error)")
-        }
-        
-        return nil
-    }
-    
     private func getCGImage(for asset: PHAsset) -> CGImage? {
         let manager = PHImageManager.default()
         let options = PHImageRequestOptions()
@@ -420,8 +460,7 @@ class PhotoScanManager {
         guard let output = areaAverage.outputImage else { return false }
         
         var bitmap = [UInt8](repeating: 0, count: 4)
-        let context = CIContext(options: nil)
-        context.render(output, toBitmap: &bitmap, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
+        ciContext.render(output, toBitmap: &bitmap, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: nil)
         
         // bitmap[0] is the red channel (since edges result is mostly grayscale/colored, we check intensity)
         let edgeIntensity = bitmap[0]

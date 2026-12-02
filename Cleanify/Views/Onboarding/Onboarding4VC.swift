@@ -18,6 +18,11 @@ class Onboarding4VC: UIViewController {
     // Continue Button
     private let continueButton = UIButton(type: .system)
     
+    // Banner Ad
+    private let bannerContainerView = UIView()
+    private var bannerHeightConstraint: NSLayoutConstraint!
+    private var bannerAdHelper: CommonBannerAdHelper?
+    
     private var selectedIndex: Int? {
         didSet {
             let isEnabled = selectedIndex != nil
@@ -48,6 +53,9 @@ class Onboarding4VC: UIViewController {
         setupConstraints()
         prepareForAnimation()
         selectedIndex = nil
+        
+        bannerAdHelper = CommonBannerAdHelper(containerView: bannerContainerView, viewController: self, heightConstraint: bannerHeightConstraint)
+        bannerAdHelper?.fetchRemoteConfigAndLoadBannerAd()
     }
     
     override func viewDidAppear(_ animated: Bool) {
@@ -123,14 +131,27 @@ class Onboarding4VC: UIViewController {
         continueButton.translatesAutoresizingMaskIntoConstraints = false
         continueButton.addTarget(self, action: #selector(didTapContinue), for: .touchUpInside)
         contentView.addSubview(continueButton)
+        
+        // Banner Ad Container
+        bannerContainerView.translatesAutoresizingMaskIntoConstraints = false
+        bannerContainerView.backgroundColor = .clear
+        bannerContainerView.isHidden = true
+        view.addSubview(bannerContainerView)
     }
     
     private func setupConstraints() {
+        bannerHeightConstraint = bannerContainerView.heightAnchor.constraint(equalToConstant: 0)
+        
         NSLayoutConstraint.activate([
+            bannerContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bannerContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bannerContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            bannerHeightConstraint,
+            
             scrollView.topAnchor.constraint(equalTo: view.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: bannerContainerView.topAnchor),
             
             contentView.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
             contentView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
@@ -146,7 +167,7 @@ class Onboarding4VC: UIViewController {
             subtitleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 32),
             subtitleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -32),
             
-            optionsStack.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 48),
+            optionsStack.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 40),
             optionsStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             optionsStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
             
@@ -154,10 +175,10 @@ class Onboarding4VC: UIViewController {
             option2Card.heightAnchor.constraint(equalToConstant: 80),
             option3Card.heightAnchor.constraint(equalToConstant: 80),
             
-            continueButton.topAnchor.constraint(equalTo: optionsStack.bottomAnchor, constant: 56),
+            continueButton.topAnchor.constraint(equalTo: optionsStack.bottomAnchor, constant: 36),
             continueButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             continueButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
-            continueButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -48),
+            continueButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -28),
             continueButton.heightAnchor.constraint(equalToConstant: 56)
         ])
     }
