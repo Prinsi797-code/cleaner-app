@@ -25,7 +25,7 @@ class PhotosNativeAdHelper: NSObject, NativeAdLoaderDelegate {
     }
     
     func fetchRemoteConfigAndLoadNativeAd() {
-        if PremiumManager.shared.isPremium {
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds {
             heightConstraint?.constant = 0
             containerView?.isHidden = true
             return

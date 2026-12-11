@@ -16,7 +16,7 @@ class SettingsInterstitialManager: NSObject, FullScreenContentDelegate {
     
     // MARK: - Preload Interstitial Ad
     func preloadInterstitialAd() {
-        if PremiumManager.shared.isPremium { return }
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return }
         guard interstitialAd == nil, !isLoading else { return }
         isLoading = true
         
@@ -54,7 +54,7 @@ class SettingsInterstitialManager: NSObject, FullScreenContentDelegate {
     
     // MARK: - Show Ad on Back Button with 10s Cooldown
     func showAdOnBack(from vc: UIViewController, dismissAction: @escaping () -> Void) {
-        if PremiumManager.shared.isPremium {
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds {
             dismissAction()
             return
         }

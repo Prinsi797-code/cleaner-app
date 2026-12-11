@@ -9,7 +9,6 @@ import UIKit
 import CoreData
 import FirebaseCore
 import FirebaseAnalytics
-import GoogleMobileAds
 import FirebaseCrashlyticsSwift
 
 @main
@@ -23,10 +22,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         Analytics.setAnalyticsCollectionEnabled(true)
         Analytics.logEvent(AnalyticsEventAppOpen, parameters: nil)
         
-        // Initialize AdMob SDK & fetch Ads
-        MobileAds.shared.start(completionHandler: nil)
-        AdManager.shared.initializeSDK()
-        AppOpenAdManager.shared.fetchAndLoadAd()
+        // Initialize AdMob SDK if consent was already obtained in a previous session
+        if GoogleMobileAdsConsentManager.shared.canRequestAds {
+            GoogleMobileAdsConsentManager.shared.startGoogleMobileAdsSDKIfNeeded()
+        }
         return true
     }
 

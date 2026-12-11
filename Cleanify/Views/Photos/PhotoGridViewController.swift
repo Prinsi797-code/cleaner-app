@@ -334,7 +334,7 @@ class PhotoGridViewController: UIViewController {
     
     // MARK: - Native Ad Helpers (Show Native Ad after every 4 groups)
     private var isNativeAdEnabled: Bool {
-        if PremiumManager.shared.isPremium { return false }
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return false }
         let remoteConfig = RemoteConfig.remoteConfig()
         return remoteConfig.configValue(forKey: "sub_native_show").boolValue
     }

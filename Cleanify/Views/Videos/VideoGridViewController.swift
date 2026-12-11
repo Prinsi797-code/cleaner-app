@@ -203,7 +203,7 @@ class VideoGridViewController: UIViewController {
 extension VideoGridViewController: UICollectionViewDelegate, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     
     private var isNativeAdEnabled: Bool {
-        return !PremiumManager.shared.isPremium
+        return !PremiumManager.shared.isPremium && GoogleMobileAdsConsentManager.shared.canRequestAds
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {

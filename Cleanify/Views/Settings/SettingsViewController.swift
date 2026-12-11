@@ -34,6 +34,7 @@ class SettingsViewController: UIViewController {
             case darkMode
             case language
             case privacyPolicy
+            case privacyOptions
             case rateApp
             case shareApp
             case resetOnboarding
@@ -50,8 +51,13 @@ class SettingsViewController: UIViewController {
         loadSettings()
         
         NotificationCenter.default.addObserver(self, selector: #selector(premiumStatusChanged), name: .premiumStatusChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(consentStatusChanged), name: .consentStatusChanged, object: nil)
         
         SettingsInterstitialManager.shared.preloadInterstitialAd()
+    }
+    
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
     
     override func viewWillAppear(_ animated: Bool) {
@@ -116,6 +122,19 @@ class SettingsViewController: UIViewController {
         
         premiumItems.append(SettingsItem(title: "Restore Purchases", icon: "arrow.clockwise.circle.fill", iconColor: .systemBlue, type: .restorePurchases))
         
+        var legalItems: [SettingsItem] = [
+            SettingsItem(title: "Privacy Policy", icon: "hand.raised.fill", iconColor: .systemOrange, type: .privacyPolicy)
+        ]
+        if GoogleMobileAdsConsentManager.shared.isPrivacyOptionsRequired {
+            legalItems.append(
+                SettingsItem(title: "Privacy Settings", icon: "shield.lefthalf.filled", iconColor: .systemIndigo, type: .privacyOptions)
+            )
+        }
+        legalItems.append(contentsOf: [
+            SettingsItem(title: "Rate Cleanify", icon: "star.fill", iconColor: .systemYellow, type: .rateApp),
+            SettingsItem(title: "Share Cleanify", icon: "square.and.arrow.up.fill", iconColor: .systemPink, type: .shareApp)
+        ])
+        
         sections = [
             SettingsSection(title: "Your Plan", items: premiumItems),
             SettingsSection(title: "How to Clean Up", items: [
@@ -128,11 +147,7 @@ class SettingsViewController: UIViewController {
                 SettingsItem(title: "Dark Mode", icon: "moon.fill", iconColor: .systemBlue, type: .darkMode),
                 //SettingsItem(title: "App Language", icon: "globe", iconColor: .systemGreen, type: .language)
             ]),
-            SettingsSection(title: "About & Legal", items: [
-                SettingsItem(title: "Privacy Policy", icon: "hand.raised.fill", iconColor: .systemOrange, type: .privacyPolicy),
-                SettingsItem(title: "Rate Cleanify", icon: "star.fill", iconColor: .systemYellow, type: .rateApp),
-                SettingsItem(title: "Share Cleanify", icon: "square.and.arrow.up.fill", iconColor: .systemPink, type: .shareApp)
-            ])
+            SettingsSection(title: "About & Legal", items: legalItems)
         ]
         tableView.reloadData()
     }
@@ -190,6 +205,23 @@ class SettingsViewController: UIViewController {
         AnalyticsManager.shared.logPrivacyClicked()
         if let url = URL(string: urlString) {
             UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        }
+    }
+    
+    private func presentPrivacyOptions() {
+        Task {
+            do {
+                try await GoogleMobileAdsConsentManager.shared.presentPrivacyOptionsForm(from: self)
+                loadSettings()
+            } catch {
+                let alert = UIAlertController(
+                    title: "Privacy Settings Unavailable",
+                    message: error.localizedDescription,
+                    preferredStyle: .alert
+                )
+                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                present(alert, animated: true)
+            }
         }
     }
     
@@ -281,6 +313,8 @@ extension SettingsViewController: UITableViewDelegate, UITableViewDataSource {
             showLanguageSelector()
         case .privacyPolicy:
             showWebLink(title: "Privacy Policy", urlString: "https://cleanifyai.blogspot.com/")
+        case .privacyOptions:
+            presentPrivacyOptions()
         case .rateApp:
             triggerRate()
         case .shareApp:
@@ -325,6 +359,10 @@ extension SettingsViewController: UITableViewDelegate, UITableViewDataSource {
     }
     
     @objc private func premiumStatusChanged() {
+        loadSettings()
+    }
+    
+    @objc private func consentStatusChanged() {
         loadSettings()
     }
 }

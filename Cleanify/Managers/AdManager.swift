@@ -37,7 +37,7 @@ class AdManager: NSObject, FullScreenContentDelegate, BannerViewDelegate, Native
     
     // MARK: - SDK & Remote Config Initialization
     func initializeSDK() {
-        MobileAds.shared.start(completionHandler: nil)
+        guard GoogleMobileAdsConsentManager.shared.canRequestAds else { return }
         fetchRemoteConfig()
     }
     
@@ -71,7 +71,7 @@ class AdManager: NSObject, FullScreenContentDelegate, BannerViewDelegate, Native
     
     // MARK: - Preloading
     func preloadCommonAds() {
-        if PremiumManager.shared.isPremium { return }
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return }
         preloadNativeAd(placementIdKey: "main_preload_native_id", toggleKey: "main_banner_show")
         preloadBanner(placementIdKey: "main_preload_banner_id", toggleKey: "main_banner_show")
         preloadBanner(placementIdKey: "main_banner_id", toggleKey: "main_banner_show")
@@ -83,7 +83,7 @@ class AdManager: NSObject, FullScreenContentDelegate, BannerViewDelegate, Native
     
     // MARK: - Banner Ads Preload
     func preloadBanner(placementIdKey: String, toggleKey: String) {
-        if PremiumManager.shared.isPremium { return }
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return }
         placementToggleKeys[placementIdKey] = toggleKey
         guard preloadedBanners[placementIdKey] == nil, !loadingBannerPlacements.contains(placementIdKey) else { return }
         
@@ -122,7 +122,7 @@ class AdManager: NSObject, FullScreenContentDelegate, BannerViewDelegate, Native
     
     // MARK: - Native Ad Preloading
     func preloadNativeAd(placementIdKey: String, toggleKey: String) {
-        if PremiumManager.shared.isPremium { return }
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return }
         placementToggleKeys[placementIdKey] = toggleKey
         guard preloadedNativeAds[placementIdKey] == nil, !loadingNativePlacements.contains(placementIdKey) else { return }
         
@@ -191,6 +191,7 @@ class AdManager: NSObject, FullScreenContentDelegate, BannerViewDelegate, Native
     
     // MARK: - App Open Ad Implementation
     func loadAppOpenAd() {
+        guard GoogleMobileAdsConsentManager.shared.canRequestAds else { return }
         guard !appOpenId.isEmpty, appOpenId != "(empty string)", !isLoadingAppOpenAd else { return }
         isLoadingAppOpenAd = true
         
@@ -215,6 +216,7 @@ class AdManager: NSObject, FullScreenContentDelegate, BannerViewDelegate, Native
     }
     
     func showAppOpenAdIfAvailable(viewController: UIViewController? = nil) {
+        guard GoogleMobileAdsConsentManager.shared.canRequestAds else { return }
         guard !isShowingAppOpenAd else { return }
         guard let appOpenAd = appOpenAd, wasLoadTimeLessThanFourHoursAgo() else {
             loadAppOpenAd()

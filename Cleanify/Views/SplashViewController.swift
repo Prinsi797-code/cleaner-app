@@ -8,6 +8,7 @@ class SplashViewController: UIViewController {
     private let activityIndicator = UIActivityIndicatorView(style: .medium)
     
     private var loadStartTime: Date?
+    private var hasStartedLoad = false
     
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -17,6 +18,8 @@ class SplashViewController: UIViewController {
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        guard !hasStartedLoad else { return }
+        hasStartedLoad = true
         animateEntrance()
         loadDataAndTransition()
     }
@@ -138,10 +141,23 @@ class SplashViewController: UIViewController {
                     let remainingTime = max(0, minimumDisplayDuration - elapsedTime)
                     
                     DispatchQueue.main.asyncAfter(deadline: .now() + remainingTime) {
-                        self.transitionToNextScreen()
+                        self.gatherConsentAndTransition()
                     }
                 }
             }
+        }
+    }
+    
+    private func gatherConsentAndTransition() {
+        GoogleMobileAdsConsentManager.shared.gatherConsent(from: self) { [weak self] consentError in
+            guard let self = self else { return }
+            if let consentError {
+                print("[SplashViewController] UMP consent error: \(consentError.localizedDescription)")
+            }
+            if GoogleMobileAdsConsentManager.shared.canRequestAds {
+                GoogleMobileAdsConsentManager.shared.startGoogleMobileAdsSDKIfNeeded()
+            }
+            self.transitionToNextScreen()
         }
     }
     

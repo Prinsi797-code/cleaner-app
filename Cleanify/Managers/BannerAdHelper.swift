@@ -34,6 +34,12 @@ class BannerAdHelper: NSObject, BannerViewDelegate, NativeAdLoaderDelegate {
             name: .premiumStatusChanged,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleConsentStatusChange),
+            name: .consentStatusChanged,
+            object: nil
+        )
     }
     
     deinit {
@@ -42,6 +48,12 @@ class BannerAdHelper: NSObject, BannerViewDelegate, NativeAdLoaderDelegate {
     
     @objc private func handlePremiumStatusChange() {
         if PremiumManager.shared.isPremium {
+            hideAd()
+        }
+    }
+    
+    @objc private func handleConsentStatusChange() {
+        if !GoogleMobileAdsConsentManager.shared.canRequestAds {
             hideAd()
         }
     }
@@ -74,7 +86,7 @@ class BannerAdHelper: NSObject, BannerViewDelegate, NativeAdLoaderDelegate {
     
     // MARK: - Remote Config & Fallback Execution
     func fetchRemoteConfigAndLoadBannerAd() {
-        if PremiumManager.shared.isPremium {
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds {
             hideAd()
             return
         }

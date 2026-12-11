@@ -25,7 +25,7 @@ class RewardedAdManager: NSObject, FullScreenContentDelegate {
     }
     
     func preloadRewardedAd() {
-        if PremiumManager.shared.isPremium { return }
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return }
         guard rewardedAd == nil, !isLoading else { return }
         guard let adUnitID = getRewardAdUnitID() else { return }
         
@@ -43,7 +43,7 @@ class RewardedAdManager: NSObject, FullScreenContentDelegate {
     }
     
     func isAdRequired(key: String = "reward") -> Bool {
-        if PremiumManager.shared.isPremium { return false }
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return false }
         return getRewardAdUnitID() != nil
     }
     

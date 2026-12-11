@@ -33,12 +33,18 @@ final class RootContainerVC: UIViewController {
             name: .premiumStatusChanged,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleConsentStatusChanged),
+            name: .consentStatusChanged,
+            object: nil
+        )
         loadBottomAdWaterfall()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if currentAdView == nil && !PremiumManager.shared.isPremium {
+        if currentAdView == nil && !PremiumManager.shared.isPremium && GoogleMobileAdsConsentManager.shared.canRequestAds {
             loadBottomAdWaterfall()
         }
     }
@@ -102,7 +108,7 @@ final class RootContainerVC: UIViewController {
     // MARK: - Waterfall Ad Loading
 
     private func loadBottomAdWaterfall() {
-        if PremiumManager.shared.isPremium {
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds {
             hideAd()
             return
         }
@@ -259,7 +265,17 @@ final class RootContainerVC: UIViewController {
 
     @objc private func handlePremiumStatusChanged() {
         DispatchQueue.main.async { [weak self] in
-            PremiumManager.shared.isPremium ? self?.hideAd() : self?.loadBottomAdWaterfall()
+            (PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds) ? self?.hideAd() : self?.loadBottomAdWaterfall()
+        }
+    }
+    
+    @objc private func handleConsentStatusChanged() {
+        DispatchQueue.main.async { [weak self] in
+            if GoogleMobileAdsConsentManager.shared.canRequestAds && !PremiumManager.shared.isPremium {
+                self?.loadBottomAdWaterfall()
+            } else {
+                self?.hideAd()
+            }
         }
     }
 }

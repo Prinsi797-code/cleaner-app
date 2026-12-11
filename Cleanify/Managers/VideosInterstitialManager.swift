@@ -15,7 +15,7 @@ class VideosInterstitialManager: NSObject, FullScreenContentDelegate {
     }
     
     func preloadInterstitialAd() {
-        if PremiumManager.shared.isPremium { return }
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return }
         guard interstitialAd == nil, !isLoading else { return }
         isLoading = true
         
@@ -52,7 +52,7 @@ class VideosInterstitialManager: NSObject, FullScreenContentDelegate {
     }
     
     func showAdOnBack(from vc: UIViewController, dismissAction: @escaping () -> Void) {
-        if PremiumManager.shared.isPremium {
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds {
             dismissAction()
             return
         }

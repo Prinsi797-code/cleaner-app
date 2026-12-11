@@ -46,7 +46,7 @@ class AppOpenAdManager: NSObject, FullScreenContentDelegate {
     
     // MARK: - Fetch and Load Ad
     func fetchAndLoadAd() {
-        if PremiumManager.shared.isPremium { return }
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return }
         guard appOpenAd == nil, !isLoadingAd else { return }
         isLoadingAd = true
         
@@ -81,7 +81,7 @@ class AppOpenAdManager: NSObject, FullScreenContentDelegate {
     }
     
     func showAdIfAvailable() {
-        if PremiumManager.shared.isPremium {
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds {
             appOpenAd = nil
             return
         }

@@ -31,6 +31,12 @@ class CommonBannerAdHelper: NSObject, BannerViewDelegate {
             name: .premiumStatusChanged,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleConsentStatusChange),
+            name: .consentStatusChanged,
+            object: nil
+        )
     }
     
     deinit {
@@ -39,6 +45,12 @@ class CommonBannerAdHelper: NSObject, BannerViewDelegate {
     
     @objc private func handlePremiumStatusChange() {
         if PremiumManager.shared.isPremium {
+            hideBanner()
+        }
+    }
+    
+    @objc private func handleConsentStatusChange() {
+        if !GoogleMobileAdsConsentManager.shared.canRequestAds {
             hideBanner()
         }
     }
@@ -53,7 +65,7 @@ class CommonBannerAdHelper: NSObject, BannerViewDelegate {
     }
     
     func fetchRemoteConfigAndLoadBannerAd() {
-        if PremiumManager.shared.isPremium {
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds {
             hideBanner()
             return
         }
@@ -153,6 +165,10 @@ class CommonBannerAdHelper: NSObject, BannerViewDelegate {
     }
     
     private func loadBanner(adUnitID: String, in vc: UIViewController) {
+        guard GoogleMobileAdsConsentManager.shared.canRequestAds else {
+            hideBanner()
+            return
+        }
         guard !isAdLoading else { return }
         isAdLoading = true
         
