@@ -44,14 +44,14 @@ class RecentlyDeletedCardView: UIView {
         
         // Text
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.text = "Empty Recently Deleted"
+        titleLabel.text = L("photos.recent_title")
         titleLabel.font = UIFont.roundedFont(ofSize: 22, weight: .bold)
         titleLabel.textColor = .label
         titleLabel.textAlignment = .center
         containerView.addSubview(titleLabel)
         
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
-        subtitleLabel.text = "Apple requires you to manually empty this folder in the Photos app to permanently free up space."
+        subtitleLabel.text = L("photos.recent_sub")
         subtitleLabel.font = UIFont.roundedFont(ofSize: 15, weight: .medium)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.textAlignment = .center
@@ -61,7 +61,7 @@ class RecentlyDeletedCardView: UIView {
         // Button
         actionButton.translatesAutoresizingMaskIntoConstraints = false
         actionButton.backgroundColor = .systemRed
-        actionButton.setTitle(" Open Photos", for: .normal)
+        actionButton.setTitle(L("photos.recent_btn"), for: .normal)
         actionButton.setImage(UIImage(systemName: "photo.on.rectangle.angled"), for: .normal)
         actionButton.tintColor = .white
         actionButton.titleLabel?.font = UIFont.roundedFont(ofSize: 16, weight: .bold)

@@ -35,13 +35,13 @@ class MergePreviewViewController: UIViewController {
     private func setupUI() {
         view.backgroundColor = .systemGroupedBackground
         
-        titleLabel.text = "Merge Contacts"
+        titleLabel.text = L("contacts.merge_preview_title")
         titleLabel.font = UIFont.roundedFont(ofSize: 24, weight: .bold)
         titleLabel.textAlignment = .center
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
         
-        subtitleLabel.text = "The following contacts will be merged into a single profile. All unique phone numbers and emails will be kept."
+        subtitleLabel.text = L("contacts.merge_preview_sub")
         subtitleLabel.font = UIFont.roundedFont(ofSize: 14, weight: .medium)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.textAlignment = .center
@@ -57,7 +57,7 @@ class MergePreviewViewController: UIViewController {
         tableView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tableView)
         
-        mergeButton.setTitle("Merge All", for: .normal)
+        mergeButton.setTitle(L("contacts.merge_all_btn"), for: .normal)
         mergeButton.titleLabel?.font = UIFont.roundedFont(ofSize: 18, weight: .bold)
         mergeButton.setTitleColor(.white, for: .normal)
         mergeButton.backgroundColor = .systemBlue
@@ -66,7 +66,7 @@ class MergePreviewViewController: UIViewController {
         mergeButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(mergeButton)
         
-        cancelButton.setTitle("Cancel", for: .normal)
+        cancelButton.setTitle(L("common.cancel"), for: .normal)
         cancelButton.titleLabel?.font = UIFont.roundedFont(ofSize: 16, weight: .bold)
         cancelButton.setTitleColor(.systemRed, for: .normal)
         cancelButton.addTarget(self, action: #selector(didTapCancel), for: .touchUpInside)
@@ -123,7 +123,7 @@ extension MergePreviewViewController: UITableViewDelegate, UITableViewDataSource
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let container = UIView()
         let label = UILabel()
-        label.text = "CONTACTS TO BE MERGED"
+        label.text = L("contacts.merge_sec_header")
         label.font = UIFont.roundedFont(ofSize: 13, weight: .bold)
         label.textColor = .secondaryLabel
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -199,7 +199,7 @@ class MergeContactCell: UITableViewCell {
     
     func configure(with contact: CNContact) {
         let fullName = "\(contact.givenName) \(contact.familyName)".trimmingCharacters(in: .whitespacesAndNewlines)
-        nameLabel.text = fullName.isEmpty ? "No Name" : fullName
+        nameLabel.text = fullName.isEmpty ? L("contacts.no_name") : fullName
         
         detailsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         
@@ -223,7 +223,7 @@ class MergeContactCell: UITableViewCell {
         
         if !hasDetails {
             let label = UILabel()
-            label.text = "No contact details"
+            label.text = L("contacts.no_details")
             label.font = UIFont.roundedFont(ofSize: 14, weight: .regular)
             label.textColor = .tertiaryLabel
             detailsStack.addArrangedSubview(label)

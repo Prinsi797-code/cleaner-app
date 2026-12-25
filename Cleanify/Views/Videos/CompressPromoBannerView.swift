@@ -50,14 +50,14 @@ class CompressPromoBannerView: UIView {
         
         // Text
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.text = "Smart Video Compressor"
+        titleLabel.text = L("videos.promo_title")
         titleLabel.font = UIFont.roundedFont(ofSize: 22, weight: .bold)
         titleLabel.textColor = .label
         titleLabel.textAlignment = .center
         containerView.addSubview(titleLabel)
         
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
-        subtitleLabel.text = "Shrink large videos up to 80% without losing noticeable quality."
+        subtitleLabel.text = L("videos.promo_sub")
         subtitleLabel.font = UIFont.roundedFont(ofSize: 14, weight: .medium)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.textAlignment = .center
@@ -67,7 +67,7 @@ class CompressPromoBannerView: UIView {
         // Button
         tryNowButton.translatesAutoresizingMaskIntoConstraints = false
         tryNowButton.backgroundColor = accentBlue
-        tryNowButton.setTitle(" Compress Now", for: .normal)
+        tryNowButton.setTitle(L("videos.promo_btn"), for: .normal)
         tryNowButton.setTitleColor(.white, for: .normal)
         if let wandIcon = UIImage(systemName: "wand.and.stars")?.withRenderingMode(.alwaysTemplate) {
             tryNowButton.setImage(wandIcon, for: .normal)
@@ -90,11 +90,11 @@ class CompressPromoBannerView: UIView {
             containerView.trailingAnchor.constraint(equalTo: trailingAnchor),
             containerView.bottomAnchor.constraint(equalTo: bottomAnchor),
             
-            imageCardView.topAnchor.constraint(equalTo: containerView.topAnchor, constant: 16),
+            imageCardView.topAnchor.constraint(equalTo: containerView.topAnchor, constant: 12),
             imageCardView.centerXAnchor.constraint(equalTo: containerView.centerXAnchor),
             imageCardView.leadingAnchor.constraint(equalTo: containerView.leadingAnchor, constant: 16),
             imageCardView.trailingAnchor.constraint(equalTo: containerView.trailingAnchor, constant: -16),
-            imageCardView.heightAnchor.constraint(equalToConstant: 160),
+            imageCardView.heightAnchor.constraint(equalToConstant: 112),
             
             heroImageView.centerXAnchor.constraint(equalTo: imageCardView.centerXAnchor),
             heroImageView.centerYAnchor.constraint(equalTo: imageCardView.centerYAnchor),

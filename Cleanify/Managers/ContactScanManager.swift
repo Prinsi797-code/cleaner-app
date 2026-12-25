@@ -95,7 +95,7 @@ class ContactScanManager {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
             
-            progressHandler("Loading contacts list...", 0.2)
+            progressHandler(L("scan_prog.contacts_list"), 0.2)
             
             let store = CNContactStore()
             let keys = [
@@ -119,11 +119,11 @@ class ContactScanManager {
             
             self.allContacts = fetchedContacts
             
-            progressHandler("Grouping duplicates...", 0.5)
+            progressHandler(L("scan_prog.contacts_grp"), 0.5)
             
             self.analyzeDuplicates(contacts: fetchedContacts)
             
-            progressHandler("Finalizing contact metrics...", 0.95)
+            progressHandler(L("scan_prog.contacts_fin"), 0.95)
             DispatchQueue.main.async {
                 completion()
             }

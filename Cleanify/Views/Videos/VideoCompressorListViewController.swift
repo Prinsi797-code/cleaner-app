@@ -8,14 +8,14 @@ class VideoCompressorListViewController: UIViewController, UITableViewDelegate, 
     
     private let emptyStateView = EmptyStateView(
         iconName: "video.badge.checkmark",
-        title: "No Videos to Compress",
-        subtitle: "No videos larger than 50 MB were found in your library.",
+        title: L("videos.comp_empty_title"),
+        subtitle: L("videos.comp_empty_sub"),
         iconColor: .systemBlue
     )
     
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Smart Compress"
+        title = L("videos.comp_title")
         view.backgroundColor = .systemGroupedBackground
         
         // Filter videos over 50 MB
@@ -92,8 +92,8 @@ class VideoCompressorListViewController: UIViewController, UITableViewDelegate, 
         let asset = videos[indexPath.row]
         
         if VideoCompressionManager.shared.isCompressed(assetId: asset.localIdentifier) {
-            let alert = UIAlertController(title: "Already Compressed", message: "This video has already been compressed to optimal 720p HD size.", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            let alert = UIAlertController(title: L("videos.comp_already_title"), message: L("videos.comp_already_msg"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L("common.ok"), style: .default))
             present(alert, animated: true)
             return
         }
@@ -103,69 +103,40 @@ class VideoCompressorListViewController: UIViewController, UITableViewDelegate, 
             return
         }
         
-        let alert = UIAlertController(title: "Compress Video", message: "Watch a short ad to compress this video, or upgrade to Pro to remove ads forever.", preferredStyle: .alert)
-        
-        alert.addAction(UIAlertAction(title: "Watch Ad", style: .default, handler: { [weak self] _ in
-            guard let self = self else { return }
-            let presentAd = {
-                RewardedAdManager.shared.showRewardedAd(from: self) { success in
+        let promptVC = SmartScanPromptViewController(
+            title: L("videos.comp_sheet_title"),
+            message: L("videos.comp_sheet_msg"),
+            watchTitle: L("videos.comp_sheet_watch"),
+            watchSubtitle: L("videos.comp_sheet_watch_sub"),
+            proSubtitle: L("videos.comp_sheet_pro_sub"),
+            iconSystemName: "arrow.down.right.and.arrow.up.left.rectangle",
+            onWatchAd: { [weak self] in
+                guard let self = self else { return }
+                RewardedAdManager.shared.presentWithLoadingIfNeeded(from: self, rewardType: "video_compress") { success in
                     if success {
                         self.startCompression(for: asset, at: indexPath)
                     } else {
-                        let failAlert = UIAlertController(title: "Ad Failed", message: "Could not complete the ad. Please try again.", preferredStyle: .alert)
-                        failAlert.addAction(UIAlertAction(title: "OK", style: .default))
+                        let failAlert = UIAlertController(
+                            title: L("common.ad_not_ready"),
+                            message: L("common.ad_not_ready_retry"),
+                            preferredStyle: .alert
+                        )
+                        failAlert.addAction(UIAlertAction(title: L("common.ok"), style: .default))
                         self.present(failAlert, animated: true)
                     }
                 }
-            }
-            
-            if RewardedAdManager.shared.canShowAd() {
-                presentAd()
-            } else {
-                let loadingAlert = UIAlertController(title: "Loading Ad...", message: nil, preferredStyle: .alert)
-                
-                let vc = UIViewController()
-                vc.preferredContentSize = CGSize(width: 250, height: 80)
-                let loadingIndicator = UIActivityIndicatorView(style: .large)
-                loadingIndicator.translatesAutoresizingMaskIntoConstraints = false
-                loadingIndicator.startAnimating()
-                vc.view.addSubview(loadingIndicator)
-                
-                NSLayoutConstraint.activate([
-                    loadingIndicator.centerXAnchor.constraint(equalTo: vc.view.centerXAnchor),
-                    loadingIndicator.centerYAnchor.constraint(equalTo: vc.view.centerYAnchor)
-                ])
-                loadingAlert.setValue(vc, forKey: "contentViewController")
-                
-                self.present(loadingAlert, animated: true) {
-                    RewardedAdManager.shared.loadAdOnDemand { success in
-                        loadingAlert.dismiss(animated: true) {
-                            if success {
-                                presentAd()
-                            } else {
-                                let failAlert = UIAlertController(title: "Ad Not Ready", message: "Rewarded ad is not available right now. Please try again or upgrade to Premium.", preferredStyle: .alert)
-                                failAlert.addAction(UIAlertAction(title: "OK", style: .default))
-                                self.present(failAlert, animated: true)
-                            }
-                        }
-                    }
+            },
+            onUpgradePremium: { [weak self] in
+                guard let self = self else { return }
+                if #available(iOS 15.0, *) {
+                    let paywallVC = PaywallViewController()
+                    paywallVC.source = "video_compress_limit"
+                    paywallVC.modalPresentationStyle = .fullScreen
+                    self.present(paywallVC, animated: true)
                 }
             }
-        }))
-        
-        alert.addAction(UIAlertAction(title: "Get Pro Plan", style: .default, handler: { [weak self] _ in
-            guard let self = self else { return }
-            if #available(iOS 15.0, *) {
-                let paywallVC = PaywallViewController()
-                paywallVC.source = "video_compress_limit"
-                paywallVC.modalPresentationStyle = .fullScreen
-                self.present(paywallVC, animated: true)
-            }
-        }))
-        
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        
-        self.present(alert, animated: true)
+        )
+        self.present(promptVC, animated: false)
     }
     
     private func startCompression(for asset: PHAsset, at indexPath: IndexPath) {
@@ -204,7 +175,7 @@ class VideoCompressorListViewController: UIViewController, UITableViewDelegate, 
                                 PHAssetChangeRequest.deleteAssets([asset] as NSArray)
                             }) { deleteSuccess, _ in
                                 DispatchQueue.main.async {
-                                    self.showSuccess(for: newAsset, oldAsset: asset, at: indexPath, didDelete: deleteSuccess)
+                                    self.showSuccess(for: newAsset, oldAsset: asset, at: indexPath, didDelete: deleteSuccess, originalBytes: originalBytes)
                                 }
                             }
                             
@@ -217,7 +188,7 @@ class VideoCompressorListViewController: UIViewController, UITableViewDelegate, 
         }
     }
     
-    private func showSuccess(for newAsset: PHAsset, oldAsset: PHAsset, at indexPath: IndexPath, didDelete: Bool) {
+    private func showSuccess(for newAsset: PHAsset, oldAsset: PHAsset, at indexPath: IndexPath, didDelete: Bool, originalBytes: Int64) {
         if didDelete {
             // Update local arrays
             videos.removeAll { $0.localIdentifier == oldAsset.localIdentifier }
@@ -228,19 +199,30 @@ class VideoCompressorListViewController: UIViewController, UITableViewDelegate, 
             
             tableView.deleteRows(at: [indexPath], with: .automatic)
             
-            let alert = UIAlertController(title: "Success", message: "Video compressed and original deleted!", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .default))
-            present(alert, animated: true)
+            let compressedBytes = PHAssetResource.assetResources(for: newAsset).reduce(Int64(0)) { sum, res in
+                sum + ((res.value(forKey: "fileSize") as? Int64) ?? 0)
+            }
+            let effectiveCompressed = compressedBytes > 0 ? compressedBytes : Int64(Double(originalBytes) * 0.4)
+            let savedBytes = max(0, originalBytes - effectiveCompressed)
+            
+            let successVC = CleanupSuccessViewController(
+                kind: .compress,
+                itemCount: 1,
+                freedBytes: savedBytes,
+                originalBytes: originalBytes,
+                compressedBytes: effectiveCompressed
+            )
+            present(successVC, animated: true)
         } else {
-            let alert = UIAlertController(title: "Success", message: "Video compressed successfully, but original was kept since you didn't allow deletion.", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            let alert = UIAlertController(title: L("common.success"), message: L("videos.comp_success_kept"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L("common.ok"), style: .default))
             present(alert, animated: true)
         }
     }
     
     private func showError(_ error: Error) {
-        let alert = UIAlertController(title: "Error", message: error.localizedDescription, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        let alert = UIAlertController(title: L("common.error"), message: error.localizedDescription, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("common.ok"), style: .default))
         present(alert, animated: true)
     }
     
@@ -282,7 +264,7 @@ class VideoCompressorCell: UITableViewCell {
         contentView.addSubview(sizeLbl)
         
         compressedBadge.translatesAutoresizingMaskIntoConstraints = false
-        compressedBadge.text = " ✓ Compressed "
+        compressedBadge.text = L("videos.comp_badge")
         compressedBadge.font = UIFont.roundedFont(ofSize: 11, weight: .bold)
         compressedBadge.textColor = .systemGreen
         compressedBadge.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.14)
@@ -316,14 +298,14 @@ class VideoCompressorCell: UITableViewCell {
     }
     
     func configure(asset: PHAsset, sizeStr: String, durationStr: String, isCompressed: Bool) {
-        titleLbl.text = "Video - \(durationStr)"
+        titleLbl.text = LF("videos.comp_cell_title", durationStr)
         
         if isCompressed {
-            sizeLbl.text = "Size: \(sizeStr) • 720p HD"
+            sizeLbl.text = LF("videos.comp_cell_done", sizeStr)
             compressedBadge.isHidden = false
             accessoryType = .none
         } else {
-            sizeLbl.text = "Size: \(sizeStr) (Tap to Compress)"
+            sizeLbl.text = LF("videos.comp_cell_tap", sizeStr)
             compressedBadge.isHidden = true
             accessoryType = .disclosureIndicator
         }

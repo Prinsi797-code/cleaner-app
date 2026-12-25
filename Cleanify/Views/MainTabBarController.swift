@@ -13,13 +13,28 @@ struct AppState {
 
 class MainTabBarController: UITabBarController {
     
+    private weak var storedNavDelegate: UINavigationControllerDelegate?
+    
     override func viewDidLoad() {
         super.viewDidLoad()
-        setupTabs()
+        setupTabs(preservingSelectedIndex: false)
         setupAppearance()
+        NotificationCenter.default.addObserver(self, selector: #selector(handleLanguageChanged), name: .appLanguageChanged, object: nil)
     }
     
-    private func setupTabs() {
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+    
+    @objc private func handleLanguageChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.setupTabs(preservingSelectedIndex: true)
+        }
+    }
+    
+    private func setupTabs(preservingSelectedIndex: Bool) {
+        let previousIndex = preservingSelectedIndex ? selectedIndex : 0
+        
         let scanVC = ScanViewController()
         let photosVC = PhotoCleanerViewController()
         let videosVC = VideoCleanerViewController()
@@ -33,14 +48,18 @@ class MainTabBarController: UITabBarController {
             symbolName = "wand.and.stars"
         }
 
-        let scanNav = createNav(with: scanVC, title: "Scan", image: UIImage(systemName: symbolName))
-        let photosNav = createNav(with: photosVC, title: "Photos", image: UIImage(systemName: "photo.on.rectangle"))
-        let videosNav = createNav(with: videosVC, title: "Videos", image: UIImage(systemName: "video"))
-        let contactsNav = createNav(with: contactsVC, title: "Contacts", image: UIImage(systemName: "person.crop.circle"))
-        let settingsNav = createNav(with: settingsVC, title: "Settings", image: UIImage(systemName: "gearshape"))
+        let scanNav = createNav(with: scanVC, title: L("tab.scan"), image: UIImage(systemName: symbolName))
+        let photosNav = createNav(with: photosVC, title: L("tab.photos"), image: UIImage(systemName: "photo.on.rectangle"))
+        let videosNav = createNav(with: videosVC, title: L("tab.videos"), image: UIImage(systemName: "video"))
+        let contactsNav = createNav(with: contactsVC, title: L("tab.contacts"), image: UIImage(systemName: "person.crop.circle"))
+        let settingsNav = createNav(with: settingsVC, title: L("tab.settings"), image: UIImage(systemName: "gearshape"))
         
         self.setViewControllers([scanNav, photosNav, videosNav, contactsNav, settingsNav], animated: false)
-        self.selectedIndex = 0 // Land on Scan tab initially
+        self.selectedIndex = min(previousIndex, 4)
+        
+        if let navDelegate = storedNavDelegate ?? (parent as? UINavigationControllerDelegate) {
+            attachNavigationDelegates(navDelegate)
+        }
     }
     
     private func createNav(with rootViewController: UIViewController, title: String, image: UIImage?) -> UINavigationController {
@@ -66,6 +85,7 @@ class MainTabBarController: UITabBarController {
     }
     
     func attachNavigationDelegates(_ delegate: UINavigationControllerDelegate) {
+        storedNavDelegate = delegate
         for vc in viewControllers ?? [] {
             if let nav = vc as? UINavigationController {
                 nav.delegate = delegate

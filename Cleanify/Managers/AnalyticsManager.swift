@@ -254,4 +254,38 @@ final class AnalyticsManager {
             "feature_unlocked": rewardType
         ])
     }
+    
+    func logNativeAdImpression(placement: String) {
+        logEvent("native_ad_impression", parameters: [
+            "placement": placement
+        ])
+    }
+    
+    func logAdPaidImpression(
+        adUnitID: String,
+        adFormat: String,
+        placement: String,
+        adSource: String? = nil,
+        screenName: String? = nil,
+        precisionRaw: Int? = nil,
+        value: NSDecimalNumber,
+        currencyCode: String
+    ) {
+        var params: [String: Any] = [
+            AnalyticsParameterAdPlatform: "AdMob",
+            AnalyticsParameterAdSource: (adSource?.isEmpty == false ? adSource! : "AdMob"),
+            AnalyticsParameterAdUnitName: adUnitID,
+            AnalyticsParameterAdFormat: adFormat,
+            AnalyticsParameterValue: value.doubleValue,
+            AnalyticsParameterCurrency: currencyCode,
+            "placement": placement
+        ]
+        if let screenName = screenName, !screenName.isEmpty {
+            params["screen_name"] = screenName
+        }
+        if let precisionRaw = precisionRaw {
+            params["ad_value_precision"] = precisionRaw
+        }
+        logEvent(AnalyticsEventAdImpression, parameters: params)
+    }
 }

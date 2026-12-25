@@ -9,6 +9,7 @@ import UIKit
 import Photos
 import Contacts
 import AudioToolbox
+import FirebaseRemoteConfig
 
 class ScanViewController: UIViewController {
 
@@ -47,9 +48,9 @@ class ScanViewController: UIViewController {
 
     // Horizontal bottom metrics (revealed after scan)
     private let metricsStackView = UIStackView()
-    private let usedMetric = MetricView(title: "Used", color: UIColor(red: 37/255, green: 99/255, blue: 235/255, alpha: 1.0))
-    private let availableMetric = MetricView(title: "Available", color: UIColor(red: 52/255, green: 199/255, blue: 89/255, alpha: 1.0))
-    private let reclaimableMetric = MetricView(title: "Reclaimable", color: UIColor(red: 251/255, green: 146/255, blue: 60/255, alpha: 1.0))
+    private let usedMetric = MetricView(title: L("scan.metric_used"), color: UIColor(red: 37/255, green: 99/255, blue: 235/255, alpha: 1.0))
+    private let availableMetric = MetricView(title: L("scan.metric_available"), color: UIColor(red: 52/255, green: 199/255, blue: 89/255, alpha: 1.0))
+    private let reclaimableMetric = MetricView(title: L("scan.metric_reclaimable"), color: UIColor(red: 251/255, green: 146/255, blue: 60/255, alpha: 1.0))
 
     // Progress Ring overlay for active scanning state
     private let progressRing = CircularProgressView()
@@ -62,14 +63,34 @@ class ScanViewController: UIViewController {
     private let scoreHeaderLabel = UILabel()
     private let cardsRow = UIStackView()
 
-    private let photoResultCard = SubScoreCard(title: "Photos", score: "--", color: .systemGreen, icon: "photo.stack.fill")
-    private let videoResultCard = SubScoreCard(title: "Videos", score: "--", color: .systemOrange, icon: "video.fill")
-    private let contactResultCard = SubScoreCard(title: "Contacts", score: "--", color: .systemPurple, icon: "person.crop.circle.fill")
+    private let photoResultCard = SubScoreCard(title: L("scan.card_photos"), score: "--", color: .systemGreen, icon: "photo.stack.fill")
+    private let videoResultCard = SubScoreCard(title: L("scan.card_videos"), score: "--", color: .systemOrange, icon: "video.fill")
+    private let contactResultCard = SubScoreCard(title: L("scan.card_contacts"), score: "--", color: .systemPurple, icon: "person.crop.circle.fill")
+
+    private let quickToolsLabel = UILabel()
+    private let quickToolsRow = UIStackView()
+    private let swipeQuickCard = QuickToolCard(
+        title: L("scan.tool_swipe_title"),
+        subtitle: L("scan.tool_swipe_sub"),
+        color: .systemPink,
+        icon: "hand.draw.fill"
+    )
+    private let compressQuickCard = QuickToolCard(
+        title: L("scan.tool_compress_title"),
+        subtitle: L("scan.tool_compress_sub_empty"),
+        color: .systemBlue,
+        icon: "arrow.down.right.and.arrow.up.left.rectangle.fill"
+    )
 
     private let scanAgainButton = UIButton(type: .system)
     
     // Swipe Feature Banner
     private let swipePromoBanner = SwipePromoBannerView()
+    
+    // Scanning-Time Native Ad
+    private let scanNativeAdContainer = UIView()
+    private var scanNativeAdHeightConstraint: NSLayoutConstraint!
+    private var scanNativeAdHelper: SubNativeAdHelper?
 
     // State
     private var isScanning = false
@@ -89,7 +110,7 @@ class ScanViewController: UIViewController {
     private var ringsTopConstraint: NSLayoutConstraint!
 
     private var deviceName: String {
-        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        return LocalizationManager.shared.localizedDeviceName()
     }
 
     override func viewDidLoad() {
@@ -158,14 +179,14 @@ class ScanViewController: UIViewController {
         swipePromoBanner.delegate = self
         contentView.addSubview(swipePromoBanner)
         
-        titleLabel.text = "Scan Your \(deviceName)"
+        titleLabel.text = LF("scan.title", deviceName)
         
         titleLabel.font = UIFont.roundedFont(ofSize: 32, weight: .bold)
         titleLabel.textColor = .label
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(titleLabel)
 
-        subtitleLabel.text = "Analyze storage and clean junk files."
+        subtitleLabel.text = L("scan.subtitle")
         subtitleLabel.font = UIFont.roundedFont(ofSize: 15, weight: .medium)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.numberOfLines = 0
@@ -254,13 +275,20 @@ class ScanViewController: UIViewController {
         shieldIcon.translatesAutoresizingMaskIntoConstraints = false
         statusStackView.addArrangedSubview(shieldIcon)
         
-        statusLabel.text = "Tap the scan button to start scanning your \(deviceName)"
+        statusLabel.text = LF("scan.status_idle", deviceName)
         statusLabel.textColor = .secondaryLabel
         statusLabel.font = UIFont.roundedFont(ofSize: 13, weight: .medium)
         statusLabel.textAlignment = .left
         statusLabel.numberOfLines = 0
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         statusStackView.addArrangedSubview(statusLabel)
+        
+        // Scanning Native Ad Card
+        scanNativeAdContainer.translatesAutoresizingMaskIntoConstraints = false
+        scanNativeAdContainer.backgroundColor = .clear
+        scanNativeAdContainer.clipsToBounds = true
+        scanNativeAdContainer.isHidden = true
+        contentView.addSubview(scanNativeAdContainer)
 
         // Results Card Row Setup
         resultsContainer.axis = .vertical
@@ -271,7 +299,7 @@ class ScanViewController: UIViewController {
         resultsContainer.alpha = 0
         contentView.addSubview(resultsContainer)
 
-        scoreHeaderLabel.text = "Storage Health: Optimal"
+        scoreHeaderLabel.text = LF("scan.storage_health_prefix", L("scan.health_optimal"))
         scoreHeaderLabel.font = UIFont.roundedFont(ofSize: 18, weight: .bold)
         scoreHeaderLabel.textColor = .label
         scoreHeaderLabel.textAlignment = .center
@@ -290,8 +318,34 @@ class ScanViewController: UIViewController {
         videoResultCard.addTarget(self, action: #selector(didTapVideosCard), for: .touchUpInside)
         contactResultCard.addTarget(self, action: #selector(didTapContactsCard), for: .touchUpInside)
 
+        // Quick Tools Highlight Row (Swipe + Video Compress right in Results)
+        let quickToolsSection = UIStackView()
+        quickToolsSection.axis = .vertical
+        quickToolsSection.spacing = 10
+        quickToolsSection.alignment = .fill
+
+        quickToolsLabel.text = L("scan.quick_tools_title")
+        quickToolsLabel.font = UIFont.roundedFont(ofSize: 16, weight: .bold)
+        quickToolsLabel.textColor = .label
+        quickToolsLabel.textAlignment = .center
+        quickToolsSection.addArrangedSubview(quickToolsLabel)
+
+        quickToolsRow.axis = .horizontal
+        quickToolsRow.spacing = 12
+        quickToolsRow.distribution = .fillEqually
+        quickToolsSection.addArrangedSubview(quickToolsRow)
+
+        quickToolsRow.addArrangedSubview(swipeQuickCard)
+        quickToolsRow.addArrangedSubview(compressQuickCard)
+
+        resultsContainer.addArrangedSubview(quickToolsSection)
+        resultsContainer.setCustomSpacing(20, after: cardsRow)
+
+        swipeQuickCard.addTarget(self, action: #selector(didTapSwipeQuickCard), for: .touchUpInside)
+        compressQuickCard.addTarget(self, action: #selector(didTapCompressQuickCard), for: .touchUpInside)
+
         // Scan again — filled pill button
-        scanAgainButton.setTitle("Scan Again", for: .normal)
+        scanAgainButton.setTitle(L("scan.scan_again"), for: .normal)
         scanAgainButton.setTitleColor(.white, for: .normal)
         scanAgainButton.titleLabel?.font = UIFont.roundedFont(ofSize: 15, weight: .bold)
         scanAgainButton.backgroundColor = accentBlue
@@ -352,9 +406,11 @@ class ScanViewController: UIViewController {
     }
 
     private func setupConstraints() {
+        scanNativeAdHeightConstraint = scanNativeAdContainer.heightAnchor.constraint(equalToConstant: 0)
+
         NSLayoutConstraint.activate([
             
-            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -365,7 +421,7 @@ class ScanViewController: UIViewController {
             contentView.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
             contentView.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
 
-            titleLabel.topAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.topAnchor, constant: 16),
+            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
 
             subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 4),
@@ -407,15 +463,20 @@ class ScanViewController: UIViewController {
             statusStackView.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 24),
             statusStackView.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -24),
 
+            scanNativeAdContainer.topAnchor.constraint(equalTo: statusStackView.bottomAnchor, constant: 14),
+            scanNativeAdContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            scanNativeAdContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+            scanNativeAdHeightConstraint,
             
-            resultsContainer.topAnchor.constraint(equalTo: statusStackView.bottomAnchor, constant: 24),
+            resultsContainer.topAnchor.constraint(equalTo: scanNativeAdContainer.bottomAnchor, constant: 12),
             resultsContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             resultsContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
 
             photoResultCard.heightAnchor.constraint(equalToConstant: 108),
+            swipeQuickCard.heightAnchor.constraint(equalToConstant: 100),
 
             // Scan again top constraint chained to resultsContainer, completing scroll height
-            scanAgainButton.topAnchor.constraint(equalTo: resultsContainer.bottomAnchor, constant: 32),
+            scanAgainButton.topAnchor.constraint(equalTo: resultsContainer.bottomAnchor, constant: 24),
             scanAgainButton.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
             
             // Promo Banner
@@ -432,7 +493,7 @@ class ScanViewController: UIViewController {
         scanIcon.isHidden = false
         
         scanTextLabel.attributedText = nil
-        scanTextLabel.text = "SCAN YOUR \(deviceName.uppercased())"
+        scanTextLabel.text = LF("scan.button_idle", deviceName.uppercased())
         scanTextLabel.textColor = .white
         scanTextLabel.font = UIFont.roundedFont(ofSize: 16, weight: .bold)
         
@@ -441,7 +502,7 @@ class ScanViewController: UIViewController {
         swipePromoBanner.isHidden = true
         swipePromoBanner.alpha = 0
         
-        statusLabel.text = "Tap the scan button to start scanning your \(deviceName)"
+        statusLabel.text = LF("scan.status_idle", deviceName)
         shieldIcon.isHidden = false
         
         let isSmallScreen = UIScreen.main.bounds.height < 750
@@ -464,7 +525,7 @@ class ScanViewController: UIViewController {
         ringsTopConstraint.constant = 16
         scanButton.transform = .identity
         updateDashboardStats()
-        statusLabel.text = "Optimization Completed"
+        statusLabel.text = L("scan.status_opt_completed")
         
         progressRing.isHidden = true
         scanIcon.isHidden = true
@@ -541,79 +602,54 @@ class ScanViewController: UIViewController {
     @objc private func didTapScanButton() {
         guard !isScanning else { return }
         
-        if !PremiumManager.shared.isPremium {
-            // Retrieve last scan date: check Keychain first (persists across app reinstall), fallback to UserDefaults
-            let keychainDate = KeychainHelper.shared.getDate(forKey: "lastScanDate")
-            let userDefaultsDate = UserDefaults.standard.object(forKey: "lastScanDate") as? Date
-            
-            // Use whichever date is more recent (or whichever exists)
-            var lastScanDate: Date? = nil
-            if let kd = keychainDate, let ud = userDefaultsDate {
-                lastScanDate = max(kd, ud)
-            } else {
-                lastScanDate = keychainDate ?? userDefaultsDate
-            }
-            
-            if let lastScan = lastScanDate {
-                let calendar = Calendar.current
-                let now = Date()
-                
-                // Clock tampering defense: if device date is set before lastScan, block it
-                if now < lastScan {
-                    let alert = UIAlertController(
-                        title: "Weekly Scan Limit",
-                        message: "Free users can only scan once a week. Your device clock appears incorrect. Upgrade to Premium for unlimited scans!",
-                        preferredStyle: .alert
-                    )
-                    alert.addAction(UIAlertAction(title: "Upgrade to Premium", style: .default, handler: { [weak self] _ in
-                        self?.didTapPremium()
-                    }))
-                    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-                    present(alert, animated: true)
-                    return
-                }
-                
-                if let nextAllowedDate = calendar.date(byAdding: .day, value: 7, to: lastScan), now < nextAllowedDate {
-                    let components = calendar.dateComponents([.day, .hour, .minute], from: now, to: nextAllowedDate)
-                    let remainingDays = components.day ?? 0
-                    let remainingHours = components.hour ?? 0
-                    let remainingMinutes = components.minute ?? 0
-                    
-                    let timeRemainingText: String
-                    if remainingDays > 1 {
-                        timeRemainingText = "\(remainingDays) days"
-                    } else if remainingDays == 1 {
-                        timeRemainingText = remainingHours > 0 ? "1 day, \(remainingHours) hours" : "1 day"
-                    } else if remainingHours > 0 {
-                        timeRemainingText = remainingMinutes > 0 ? "\(remainingHours) hours, \(remainingMinutes) mins" : "\(remainingHours) hours"
-                    } else {
-                        timeRemainingText = "\(max(1, remainingMinutes)) minutes"
-                    }
-                    
-                    let dateFormatter = DateFormatter()
-                    dateFormatter.dateStyle = .medium
-                    dateFormatter.timeStyle = .short
-                    let nextDateFormatted = dateFormatter.string(from: nextAllowedDate)
-                    
-                    let message = "Free users can only scan once a week.\n\n⏳ Next scan available in: \(timeRemainingText)\n📅 Date: \(nextDateFormatted)\n\nUpgrade to Premium for unlimited scans without waiting!"
-                    
-                    let alert = UIAlertController(
-                        title: "Weekly Scan Limit",
-                        message: message,
-                        preferredStyle: .alert
-                    )
-                    alert.addAction(UIAlertAction(title: "Upgrade to Premium", style: .default, handler: { [weak self] _ in
-                        self?.didTapPremium()
-                    }))
-                    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-                    present(alert, animated: true)
-                    return
-                }
-            }
+        if !PremiumManager.shared.isPremium && RewardedAdManager.shared.isFeatureToggleEnabled("sub_scan_reward_show") {
+            presentRewardedScanAlert(
+                title: L("scan.prompt_title"),
+                message: LF("scan.prompt_message", deviceName),
+                watchTitle: L("scan.prompt_watch"),
+                rewardType: "free_scan_with_ad"
+            )
+            return
         }
         
+        // Premium users or fallback when rewarded scan toggle is off
+        requestPermissionsAndStartScan()
+    }
+    
+    private func presentRewardedScanAlert(title: String, message: String, watchTitle: String, rewardType: String) {
+        let promptVC = SmartScanPromptViewController(
+            title: title,
+            message: message,
+            watchTitle: watchTitle,
+            onWatchAd: { [weak self] in
+                guard let self = self else { return }
+                RewardedAdManager.shared.presentWithLoadingIfNeeded(from: self, rewardType: rewardType) { granted in
+                    if granted {
+                        self.requestPermissionsAndStartScan()
+                    } else {
+                        let failAlert = UIAlertController(
+                            title: L("common.ad_not_ready"),
+                            message: L("common.ad_not_ready_moment"),
+                            preferredStyle: .alert
+                        )
+                        failAlert.addAction(UIAlertAction(title: L("common.upgrade_premium"), style: .default, handler: { [weak self] _ in
+                            self?.didTapPremium()
+                        }))
+                        failAlert.addAction(UIAlertAction(title: L("common.ok"), style: .cancel))
+                        self.present(failAlert, animated: true)
+                    }
+                }
+            },
+            onUpgradePremium: { [weak self] in
+                self?.didTapPremium()
+            }
+        )
+        present(promptVC, animated: false)
+    }
+    
+    private func requestPermissionsAndStartScan() {
         // Request Photo and Contact Access before scanning real database
-        requestPermissionsIfNeeded { [weak self] granted in
+        requestPermissionsIfNeeded { [weak self] _ in
             DispatchQueue.main.async {
                 self?.startScanningFlow()
             }
@@ -654,16 +690,10 @@ class ScanViewController: UIViewController {
         lastHapticTime = CACurrentMediaTime()
         scanHapticGenerator.prepare()
         
-        if !PremiumManager.shared.isPremium {
-            let now = Date()
-            UserDefaults.standard.set(now, forKey: "lastScanDate")
-            KeychainHelper.shared.save(key: "lastScanDate", date: now)
-        }
-        
         stopIdleAnimations()
         setAuraScanning(true)
         
-        scrollView.isScrollEnabled = false
+        scrollView.isScrollEnabled = true
         
         // Remove pulse animation if present
         scanButton.layer.removeAnimation(forKey: "pulse")
@@ -671,8 +701,14 @@ class ScanViewController: UIViewController {
         scanIcon.isHidden = true // hide the sparkles icon to focus on visual progress
         
         let isSmallScreen = UIScreen.main.bounds.height < 750
-        ringsTopConstraint.constant = isSmallScreen ? 20 : (UIScreen.main.bounds.height < 820 ? 36 : 64)
+        ringsTopConstraint.constant = isSmallScreen ? 12 : (UIScreen.main.bounds.height < 820 ? 24 : 40)
         scrollView.setContentOffset(.zero, animated: true)
+        
+        // Load scanning-time Native Ad (sub_scan_native_show -> sub_native_id)
+        loadScanningNativeAd(isSmallScreen: isSmallScreen)
+        if AdManager.shared.isToggleEnabled("sub_scan_inter_show") {
+            PhotosInterstitialManager.shared.preloadInterstitialAd(originScreen: "Scan")
+        }
         
         UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0.5, options: .curveEaseOut, animations: {
             self.scanButton.transform = CGAffineTransform(scaleX: 0.94, y: 0.94)
@@ -754,21 +790,29 @@ class ScanViewController: UIViewController {
                     .font: UIFont.roundedFont(ofSize: 34, weight: .bold),
                     .foregroundColor: UIColor.white
                 ]))
-                combined.append(NSAttributedString(string: "COMPLETED", attributes: [
+                combined.append(NSAttributedString(string: L("scan.completed_badge"), attributes: [
                     .font: UIFont.roundedFont(ofSize: 11, weight: .bold),
                     .foregroundColor: self.accentGreen
                 ]))
                 self.scanTextLabel.attributedText = combined
-                self.statusLabel.text = "Scan Completed!"
+                self.statusLabel.text = L("scan.status_completed")
                 
                 // Crisp success completion haptic
                 let notificationGenerator = UINotificationFeedbackGenerator()
                 notificationGenerator.prepare()
                 notificationGenerator.notificationOccurred(.success)
                 
-                // Stay at 100% for 0.6s so user sees the milestone, then transition
+                // Stay at 100% for 0.6s so user sees the milestone, show interstitial if configured, then reveal results
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                    self?.completeScanningFlow()
+                    guard let self = self else { return }
+                    PhotosInterstitialManager.shared.showAdIfAvailable(
+                        from: self,
+                        toggleKey: "sub_scan_inter_show",
+                        placement: "scan_complete",
+                        cooldownSeconds: 15.0
+                    ) { [weak self] in
+                        self?.completeScanningFlow()
+                    }
                 }
             } else {
                 // Attributed string showing visual percentage inside button
@@ -778,7 +822,7 @@ class ScanViewController: UIViewController {
                     .font: UIFont.roundedFont(ofSize: 34, weight: .bold),
                     .foregroundColor: UIColor.white
                 ]))
-                combined.append(NSAttributedString(string: "SCANNING", attributes: [
+                combined.append(NSAttributedString(string: L("scan.scanning_badge"), attributes: [
                     .font: UIFont.roundedFont(ofSize: 11, weight: .bold),
                     .foregroundColor: UIColor.white.withAlphaComponent(0.7)
                 ]))
@@ -817,7 +861,7 @@ class ScanViewController: UIViewController {
                     }
                     DispatchQueue.main.async {
                         self?.targetProgress = 1.0
-                        self?.statusLabel.text = "Finalizing storage calculations..."
+                        self?.statusLabel.text = L("scan.status_finalizing")
                     }
                 })
             })
@@ -838,6 +882,15 @@ class ScanViewController: UIViewController {
         videoResultCard.setScore("\(totalVideosCount)")
         contactResultCard.setScore("\(duplicatesContactsCount)")
 
+        let compressCandidates = VideoScanManager.shared.allVideos.filter {
+            let size = VideoScanManager.shared.videoSizes[$0.localIdentifier] ?? 0
+            return size >= 50 * 1024 * 1024 && !VideoCompressionManager.shared.isCompressed(assetId: $0.localIdentifier)
+        }.count
+        let compressSubtitle = compressCandidates > 0
+            ? LF("scan.tool_compress_sub_count", compressCandidates)
+            : L("scan.tool_compress_sub_empty")
+        compressQuickCard.setSubtitle(compressSubtitle)
+
         // Calculate Cleanable Reclaimable sizes in bytes (approximate)
         let reclaimablePhotoBytes = Int64(duplicatesPhotosCount) * 3_000_000 // 3MB average
         var reclaimableVideoBytes: Int64 = 0
@@ -853,11 +906,11 @@ class ScanViewController: UIViewController {
             .font: UIFont.roundedFont(ofSize: 26, weight: .bold),
             .foregroundColor: UIColor.white
         ]))
-        combined.append(NSAttributedString(string: "of \(stats.total)\n", attributes: [
+        combined.append(NSAttributedString(string: LF("scan.used_of_total", stats.total) + "\n", attributes: [
             .font: UIFont.roundedFont(ofSize: 13, weight: .medium),
             .foregroundColor: UIColor.white.withAlphaComponent(0.7)
         ]))
-        combined.append(NSAttributedString(string: "\(Int(stats.percentUsed * 100))% used", attributes: [
+        combined.append(NSAttributedString(string: LF("scan.percent_used", Int(stats.percentUsed * 100)), attributes: [
             .font: UIFont.roundedFont(ofSize: 12, weight: .bold),
             .foregroundColor: accentGreen
         ]))
@@ -879,19 +932,43 @@ class ScanViewController: UIViewController {
         }
 
         scanTextLabel.attributedText = combined
-        let cardText = self.realHealthScore > 80 ? "Optimal" : (self.realHealthScore > 60 ? "Good" : "Needs Review")
-        self.scoreHeaderLabel.text = "Storage Health: \(cardText)"
+        let cardText = self.realHealthScore > 80 ? L("scan.health_optimal") : (self.realHealthScore > 60 ? L("scan.health_good") : L("scan.health_needs_review"))
+        self.scoreHeaderLabel.text = LF("scan.storage_health_prefix", cardText)
+    }
+
+    private func loadScanningNativeAd(isSmallScreen: Bool) {
+        scanNativeAdHelper?.collapse()
+        let helper = SubNativeAdHelper(
+            containerView: scanNativeAdContainer,
+            viewController: self,
+            heightConstraint: scanNativeAdHeightConstraint,
+            toggleKey: "sub_scan_native_show",
+            placementIdKey: "sub_native_id",
+            analyticsPlacement: "scan_scanning",
+            requestKey: "sub_native_scan",
+            defaultCardHeight: isSmallScreen ? 96 : 180,
+            compactMode: isSmallScreen
+        )
+        helper.onAdLoaded = { [weak self] _ in
+            UIView.animate(withDuration: 0.25) {
+                self?.view.layoutIfNeeded()
+            }
+        }
+        self.scanNativeAdHelper = helper
+        helper.fetchRemoteConfigAndLoadNativeAd(allowPreloaded: true)
     }
 
     private func completeScanningFlow() {
         isScanning = false
         setAuraScanning(false)
+        scanNativeAdHelper?.collapse()
+        scanNativeAdHelper = nil
         
         ringsTopConstraint.constant = 16
         UIView.animate(withDuration: 0.5, delay: 0.0, usingSpringWithDamping: 0.85, initialSpringVelocity: 0.3, options: .curveEaseOut, animations: {
             self.scanButton.transform = .identity
             self.updateDashboardStats()
-            self.statusLabel.text = "Optimization Completed"
+            self.statusLabel.text = L("scan.status_opt_completed")
             self.progressRing.alpha = 0
             
             self.scanIcon.isHidden = true
@@ -961,6 +1038,20 @@ class ScanViewController: UIViewController {
 
     @objc private func didTapContactsCard() {
         tabBarController?.selectedIndex = 3
+    }
+    
+    @objc private func didTapSwipeQuickCard() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        AnalyticsManager.shared.logEvent("scan_quick_swipe_tapped")
+        didTapTryNow()
+    }
+    
+    @objc private func didTapCompressQuickCard() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        AnalyticsManager.shared.logEvent("scan_quick_compress_tapped")
+        let compressorVC = VideoCompressorListViewController()
+        compressorVC.hidesBottomBarWhenPushed = true
+        navigationController?.pushViewController(compressorVC, animated: true)
     }
     
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -1080,7 +1171,7 @@ class SubScoreCard: UIControl {
         scoreLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(scoreLabel)
 
-        detailLabel.text = "Details →"
+        detailLabel.text = L("common.details_arrow")
         detailLabel.font = UIFont.roundedFont(ofSize: 10, weight: .bold)
         detailLabel.textColor = .link
         detailLabel.textAlignment = .center
@@ -1135,7 +1226,8 @@ class SubScoreCard: UIControl {
 
 extension ScanViewController: SwipePromoBannerDelegate {
     func didTapTryNow() {
-        if !PremiumManager.shared.isPremium {
+        let isSwipeAdModeEnabled = RemoteConfig.remoteConfig().configValue(forKey: "sub_swipe_reward_show").boolValue
+        if !PremiumManager.shared.isPremium && !isSwipeAdModeEnabled {
             if #available(iOS 15.0, *) {
                 let paywallVC = PaywallViewController()
                 paywallVC.source = "scan_swipe_banner"
@@ -1146,7 +1238,6 @@ extension ScanViewController: SwipePromoBannerDelegate {
         }
         let swipeVC = SwipePhotosViewController()
         swipeVC.hidesBottomBarWhenPushed = true
-        // The current file doesn't have a navigation controller pushed onto it directly, we might need to present it or push if in nav controller
         if let nav = navigationController {
             nav.pushViewController(swipeVC, animated: true)
         } else {
@@ -1171,5 +1262,127 @@ extension UIFont {
         let systemFont = UIFont.systemFont(ofSize: size, weight: weight)
         guard let descriptor = systemFont.fontDescriptor.withDesign(.rounded) else { return systemFont }
         return UIFont(descriptor: descriptor, size: size)
+    }
+}
+
+// MARK: - Quick Tool Highlight Card
+final class QuickToolCard: UIControl {
+    private let iconBox = UIView()
+    private let iconView = UIImageView()
+    private let chevronBadge = UIView()
+    private let chevronView = UIImageView()
+    private let textStack = UIStackView()
+    private let titleLabel = UILabel()
+    private let subtitleLabel = UILabel()
+
+    init(title: String, subtitle: String, color: UIColor, icon: String) {
+        super.init(frame: .zero)
+        backgroundColor = .secondarySystemBackground
+        layer.cornerRadius = 18
+        layer.cornerCurve = .continuous
+        layer.borderWidth = 1.0
+        layer.borderColor = UIColor.systemGray4.withAlphaComponent(0.15).cgColor
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.06
+        layer.shadowOffset = CGSize(width: 0, height: 4)
+        layer.shadowRadius = 8
+
+        iconBox.backgroundColor = color.withAlphaComponent(0.15)
+        iconBox.layer.cornerRadius = 10
+        iconBox.isUserInteractionEnabled = false
+        iconBox.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(iconBox)
+
+        let iconCfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        iconView.image = UIImage(systemName: icon, withConfiguration: iconCfg)
+        iconView.tintColor = color
+        iconView.contentMode = .scaleAspectFit
+        iconView.isUserInteractionEnabled = false
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconBox.addSubview(iconView)
+
+        chevronBadge.backgroundColor = color.withAlphaComponent(0.12)
+        chevronBadge.layer.cornerRadius = 12
+        chevronBadge.isUserInteractionEnabled = false
+        chevronBadge.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(chevronBadge)
+
+        let chevronCfg = UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)
+        chevronView.image = UIImage(systemName: "chevron.right", withConfiguration: chevronCfg)
+        chevronView.tintColor = color
+        chevronView.contentMode = .scaleAspectFit
+        chevronView.isUserInteractionEnabled = false
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+        chevronBadge.addSubview(chevronView)
+
+        textStack.axis = .vertical
+        textStack.spacing = 2
+        textStack.alignment = .leading
+        textStack.isUserInteractionEnabled = false
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(textStack)
+
+        titleLabel.text = title
+        titleLabel.font = UIFont.roundedFont(ofSize: 15, weight: .bold)
+        titleLabel.textColor = .label
+        titleLabel.numberOfLines = 1
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.78
+        textStack.addArrangedSubview(titleLabel)
+
+        subtitleLabel.text = subtitle
+        subtitleLabel.font = UIFont.roundedFont(ofSize: 12, weight: .medium)
+        subtitleLabel.textColor = .secondaryLabel
+        subtitleLabel.numberOfLines = 1
+        subtitleLabel.adjustsFontSizeToFitWidth = true
+        subtitleLabel.minimumScaleFactor = 0.8
+        textStack.addArrangedSubview(subtitleLabel)
+
+        NSLayoutConstraint.activate([
+            iconBox.topAnchor.constraint(equalTo: topAnchor, constant: 12),
+            iconBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            iconBox.widthAnchor.constraint(equalToConstant: 34),
+            iconBox.heightAnchor.constraint(equalToConstant: 34),
+
+            iconView.centerXAnchor.constraint(equalTo: iconBox.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+
+            chevronBadge.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+            chevronBadge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            chevronBadge.widthAnchor.constraint(equalToConstant: 24),
+            chevronBadge.heightAnchor.constraint(equalToConstant: 24),
+
+            chevronView.centerXAnchor.constraint(equalTo: chevronBadge.centerXAnchor),
+            chevronView.centerYAnchor.constraint(equalTo: chevronBadge.centerYAnchor),
+
+            textStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            textStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            textStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12)
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func setSubtitle(_ text: String) {
+        subtitleLabel.text = text
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.1) {
+                self.alpha = self.isHighlighted ? 0.75 : 1.0
+                self.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.97, y: 0.97) : .identity
+            }
+        }
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+            layer.borderColor = UIColor.systemGray4.withAlphaComponent(0.15).cgColor
+            layer.shadowColor = UIColor.black.cgColor
+        }
     }
 }

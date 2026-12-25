@@ -44,7 +44,7 @@ class SplashViewController: UIViewController {
         view.insertSubview(iconShadowView, belowSubview: iconImageView)
         
         // Title
-        titleLabel.text = "iOS Cleanify"
+        titleLabel.text = L("splash.title")
         titleLabel.font = UIFont.roundedFont(ofSize: 38, weight: .bold)
         titleLabel.textColor = .label
         titleLabel.textAlignment = .center
@@ -52,7 +52,7 @@ class SplashViewController: UIViewController {
         view.addSubview(titleLabel)
         
         // Subtitle
-        subtitleLabel.text = "Smart Storage Saver"
+        subtitleLabel.text = L("splash.subtitle")
         subtitleLabel.font = UIFont.roundedFont(ofSize: 15, weight: .medium)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.textAlignment = .center
@@ -154,10 +154,22 @@ class SplashViewController: UIViewController {
             if let consentError {
                 print("[SplashViewController] UMP consent error: \(consentError.localizedDescription)")
             }
+            let onboardingCompleted = UserDefaults.standard.bool(forKey: "onboarding_completed")
+            let hasSelectedLanguage = LocalizationManager.shared.hasSelectedLanguage
             if GoogleMobileAdsConsentManager.shared.canRequestAds {
                 GoogleMobileAdsConsentManager.shared.startGoogleMobileAdsSDKIfNeeded()
+                if !onboardingCompleted && hasSelectedLanguage && (AdManager.shared.hasFetchedRemoteConfig || AdManager.shared.isToggleEnabled("common_banner_show")) {
+                    CommonBannerAdHelper.preloadNextBanner(from: self)
+                }
             }
-            self.transitionToNextScreen()
+            
+            if onboardingCompleted {
+                AppOpenAdManager.shared.showColdStartAdIfAvailable(from: self, maxWaitSeconds: 3.5) { [weak self] in
+                    self?.transitionToNextScreen()
+                }
+            } else {
+                self.transitionToNextScreen()
+            }
         }
     }
     
@@ -199,8 +211,8 @@ class SplashViewController: UIViewController {
     }
     
     private func showForceUpdateAlert() {
-        let alert = UIAlertController(title: "Update Required", message: "A new version of Cleanify is available. Please update to continue using the app.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Update Now", style: .default, handler: { _ in
+        let alert = UIAlertController(title: L("splash.update_title"), message: L("splash.update_message"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("splash.update_button"), style: .default, handler: { _ in
             if let url = URL(string: "itms-apps://itunes.apple.com/app/id6760296662") {
                 UIApplication.shared.open(url)
             }
@@ -209,20 +221,29 @@ class SplashViewController: UIViewController {
     }
     
     private func transitionToNextScreen() {
-        guard let window = view.window else { return }
-        
-        let onboardingCompleted = UserDefaults.standard.bool(forKey: "onboarding_completed")
-        let nextVC: UIViewController = onboardingCompleted ? RootContainerVC() : Onboarding1VC()
-        
-        UIView.animate(withDuration: 0.4, animations: {
-            self.iconImageView.transform = CGAffineTransform(scaleX: 1.15, y: 1.15)
-            self.iconImageView.alpha = 0.0
-            self.titleLabel.alpha = 0.0
-            self.subtitleLabel.alpha = 0.0
-            self.activityIndicator.alpha = 0.0
-        }) { _ in
-            window.rootViewController = nextVC
-            UIView.transition(with: window, duration: 0.3, options: .transitionCrossDissolve, animations: nil, completion: nil)
+        DispatchQueue.main.async {
+            let activeScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            guard let window = self.view.window
+                ?? activeScene?.windows.first(where: { $0.isKeyWindow })
+                ?? activeScene?.windows.first else {
+                print("⚠️ [SplashViewController] No active UIWindow found for transition")
+                return
+            }
+            
+            let onboardingCompleted = UserDefaults.standard.bool(forKey: "onboarding_completed")
+            let nextVC: UIViewController
+            if onboardingCompleted {
+                nextVC = RootContainerVC()
+            } else if !LocalizationManager.shared.hasSelectedLanguage {
+                nextVC = LanguageSelectionViewController(isSettingsMode: false)
+            } else {
+                nextVC = Onboarding1VC()
+            }
+            print("🚀 [SplashViewController] Transitioning to \(type(of: nextVC))")
+            
+            UIView.transition(with: window, duration: 0.35, options: .transitionCrossDissolve, animations: {
+                window.rootViewController = nextVC
+            }, completion: nil)
         }
     }
 }

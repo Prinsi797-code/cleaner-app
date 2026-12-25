@@ -22,6 +22,7 @@ class PhotoCleanerViewController: UIViewController, RecentlyDeletedCardDelegate 
     
     struct PhotoCategory {
         let title: String
+        let analyticsName: String
         let icon: String
         let iconColor: UIColor
         let count: Int
@@ -39,11 +40,60 @@ class PhotoCleanerViewController: UIViewController, RecentlyDeletedCardDelegate 
     }
     
     private var recentlyDeletedCard: RecentlyDeletedCardView?
+    private let nativeAdContainer = UIView()
+    private var nativeAdHeightConstraint: NSLayoutConstraint!
+    private var nativeAdHelper: SubNativeAdHelper?
     
     override func viewDidLoad() {
         super.viewDidLoad()
         setupUI()
         loadData()
+        setupNativeAd()
+        NotificationCenter.default.addObserver(self, selector: #selector(handlePremiumStatusChange), name: .premiumStatusChanged, object: nil)
+    }
+    
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+    
+    @objc private func handlePremiumStatusChange() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if PremiumManager.shared.isPremium {
+                self.nativeAdHelper?.collapse()
+                self.updateHeaderLayout(adHeight: 0)
+            }
+        }
+    }
+    
+    private func setupNativeAd() {
+        nativeAdHelper = SubNativeAdHelper(
+            containerView: nativeAdContainer,
+            viewController: self,
+            heightConstraint: nativeAdHeightConstraint,
+            toggleKey: "sub_native_show",
+            placementIdKey: "sub_native_id",
+            analyticsPlacement: "photos_home",
+            defaultCardHeight: 72,
+            compactMode: true,
+            useBannerView: true
+        )
+        nativeAdHelper?.onAdLoaded = { [weak self] _ in
+            self?.updateHeaderLayout(adHeight: 72)
+        }
+        nativeAdHelper?.onAdFailed = { [weak self] in
+            self?.updateHeaderLayout(adHeight: 0)
+        }
+        nativeAdHelper?.loadUsingCachedRemoteConfig(allowPreloaded: true)
+    }
+    
+    private func updateHeaderLayout(adHeight: CGFloat) {
+        let cardHeight: CGFloat = 110
+        let adSpacing: CGFloat = 16
+        let newHeight: CGFloat = adHeight > 0 ? (cardHeight + adSpacing + adHeight) : cardHeight
+        guard abs(headerWrapper.frame.height - newHeight) > 1 else { return }
+        headerWrapper.frame.size.height = newHeight
+        tableView.tableHeaderView = headerWrapper
     }
     
     override func viewWillAppear(_ animated: Bool) {
@@ -55,34 +105,20 @@ class PhotoCleanerViewController: UIViewController, RecentlyDeletedCardDelegate 
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        PhotosInterstitialManager.shared.preloadInterstitialAd()
         tableView.contentInset.bottom = 60
-        
-        if !AppState.hasShownRescanPopup {
-            AppState.hasShownRescanPopup = true
-            let alert = UIAlertController(title: "Notice", message: "If you have added new photos or videos, please run a new Scan from the Scan tab to refresh the data.", preferredStyle: .alert)
-            
-            alert.addAction(UIAlertAction(title: "Scan Now", style: .default, handler: { [weak self] _ in
-                self?.tabBarController?.selectedIndex = 0
-            }))
-            
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: nil))
-            
-            present(alert, animated: true)
-        }
     }
     
     private func setupUI() {
         view.backgroundColor = .systemGroupedBackground
         
         // Custom Header Labels (replacing navigation title)
-        titleLabel.text = "Photos"
+        titleLabel.text = L("photos.title")
         titleLabel.font = UIFont.roundedFont(ofSize: 32, weight: .bold)
         titleLabel.textColor = .label
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
         
-        subtitleLabel.text = "Remove duplicates and organize your library."
+        subtitleLabel.text = L("photos.subtitle")
         subtitleLabel.font = UIFont.roundedFont(ofSize: 15, weight: .medium)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.numberOfLines = 0
@@ -94,11 +130,14 @@ class PhotoCleanerViewController: UIViewController, RecentlyDeletedCardDelegate 
         tableView.dataSource = self
         tableView.register(PhotoCategoryCell.self, forCellReuseIdentifier: "CategoryCell")
         tableView.showsVerticalScrollIndicator = false
+        if #available(iOS 15.0, *) {
+            tableView.sectionHeaderTopPadding = 0
+        }
         tableView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(tableView)
         
         // Dynamic stats card as header
-        headerWrapper.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 130)
+        headerWrapper.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 110)
         headerWrapper.backgroundColor = .clear
         
         headerCard.backgroundColor = .secondarySystemGroupedBackground
@@ -114,7 +153,7 @@ class PhotoCleanerViewController: UIViewController, RecentlyDeletedCardDelegate 
         headerCard.addSubview(container)
         
         let headerTitle = UILabel()
-        headerTitle.text = "CLEANABLE IMAGES"
+        headerTitle.text = L("photos.header_title")
         headerTitle.font = .systemFont(ofSize: 11, weight: .bold)
         headerTitle.textColor = .secondaryLabel
         container.addArrangedSubview(headerTitle)
@@ -123,10 +162,19 @@ class PhotoCleanerViewController: UIViewController, RecentlyDeletedCardDelegate 
         totalCountLabel.textColor = .systemGreen
         container.addArrangedSubview(totalCountLabel)
         
-        totalSizeLabel.text = "Tap categories to review items"
+        totalSizeLabel.text = L("photos.header_sub")
         totalSizeLabel.font = .systemFont(ofSize: 13, weight: .medium)
         totalSizeLabel.textColor = .secondaryLabel
         container.addArrangedSubview(totalSizeLabel)
+        
+        nativeAdContainer.backgroundColor = .secondarySystemGroupedBackground
+        nativeAdContainer.layer.cornerRadius = 16
+        nativeAdContainer.clipsToBounds = true
+        nativeAdContainer.isHidden = true
+        nativeAdContainer.translatesAutoresizingMaskIntoConstraints = false
+        headerWrapper.addSubview(nativeAdContainer)
+        
+        nativeAdHeightConstraint = nativeAdContainer.heightAnchor.constraint(equalToConstant: 0)
         
         tableView.tableHeaderView = headerWrapper
         
@@ -144,9 +192,14 @@ class PhotoCleanerViewController: UIViewController, RecentlyDeletedCardDelegate 
             tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             
             headerCard.topAnchor.constraint(equalTo: headerWrapper.topAnchor, constant: 0),
-            headerCard.bottomAnchor.constraint(equalTo: headerWrapper.bottomAnchor, constant: -20),
+            headerCard.heightAnchor.constraint(equalToConstant: 110),
             headerCard.leadingAnchor.constraint(equalTo: headerWrapper.leadingAnchor, constant: 20),
             headerCard.trailingAnchor.constraint(equalTo: headerWrapper.trailingAnchor, constant: -20),
+            
+            nativeAdContainer.topAnchor.constraint(equalTo: headerCard.bottomAnchor, constant: 16),
+            nativeAdContainer.leadingAnchor.constraint(equalTo: headerWrapper.leadingAnchor, constant: 20),
+            nativeAdContainer.trailingAnchor.constraint(equalTo: headerWrapper.trailingAnchor, constant: -20),
+            nativeAdHeightConstraint,
             
             container.centerXAnchor.constraint(equalTo: headerCard.centerXAnchor),
             container.centerYAnchor.constraint(equalTo: headerCard.centerYAnchor)
@@ -181,17 +234,17 @@ class PhotoCleanerViewController: UIViewController, RecentlyDeletedCardDelegate 
         let allCount = PhotoScanManager.shared.allPhotos.count
         
         categories = [
-            PhotoCategory(title: "Duplicate Photos", icon: "square.on.square.fill", iconColor: .systemPurple, count: duplicatesCount, type: .duplicates),
-            PhotoCategory(title: "Similar Photos", icon: "photo.stack.fill", iconColor: .systemBlue, count: similarCount, type: .similar),
-            PhotoCategory(title: "Screenshots", icon: "iphone.circle.fill", iconColor: .systemOrange, count: screenshotsCount, type: .screenshots),
-            PhotoCategory(title: "Live Photos", icon: "livephoto", iconColor: .systemGreen, count: liveCount, type: .livePhotos),
-            PhotoCategory(title: "Burst Photos", icon: "burst.fill", iconColor: .systemTeal, count: burstsCount, type: .bursts),
-            PhotoCategory(title: "Blurry Photos", icon: "drop.circle.fill", iconColor: .systemIndigo, count: blurryCount, type: .blurry),
-            PhotoCategory(title: "All Photos", icon: "photo", iconColor: .systemGray, count: allCount, type: .all)
+            PhotoCategory(title: L("photos.cat_duplicates"), analyticsName: "Duplicate Photos", icon: "square.on.square.fill", iconColor: .systemPurple, count: duplicatesCount, type: .duplicates),
+            PhotoCategory(title: L("photos.cat_similar"), analyticsName: "Similar Photos", icon: "photo.stack.fill", iconColor: .systemBlue, count: similarCount, type: .similar),
+            PhotoCategory(title: L("photos.cat_screenshots"), analyticsName: "Screenshots", icon: "iphone.circle.fill", iconColor: .systemOrange, count: screenshotsCount, type: .screenshots),
+            PhotoCategory(title: L("photos.cat_live"), analyticsName: "Live Photos", icon: "livephoto", iconColor: .systemGreen, count: liveCount, type: .livePhotos),
+            PhotoCategory(title: L("photos.cat_bursts"), analyticsName: "Burst Photos", icon: "burst.fill", iconColor: .systemTeal, count: burstsCount, type: .bursts),
+            PhotoCategory(title: L("photos.cat_blurry"), analyticsName: "Blurry Photos", icon: "drop.circle.fill", iconColor: .systemIndigo, count: blurryCount, type: .blurry),
+            PhotoCategory(title: L("photos.cat_all"), analyticsName: "All Photos", icon: "photo", iconColor: .systemGray, count: allCount, type: .all)
         ]
         
         let totalCleanable = duplicatesCount + similarCount + screenshotsCount + burstsCount + blurryCount
-        totalCountLabel.text = "\(totalCleanable) Items"
+        totalCountLabel.text = LF("photos.items_count", totalCleanable)
         
         tableView.reloadData()
     }
@@ -205,7 +258,7 @@ extension PhotoCleanerViewController: UITableViewDelegate, UITableViewDataSource
     }
     
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        return 32
+        return 16
     }
     
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -224,7 +277,7 @@ extension PhotoCleanerViewController: UITableViewDelegate, UITableViewDataSource
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         let category = categories[indexPath.row]
-        AnalyticsManager.shared.logPhotoCategorySelected(category: category.title, count: category.count)
+        AnalyticsManager.shared.logPhotoCategorySelected(category: category.analyticsName, count: category.count)
         
         let gridVC = PhotoGridViewController(categoryType: category.type, categoryTitle: category.title)
         gridVC.hidesBottomBarWhenPushed = true

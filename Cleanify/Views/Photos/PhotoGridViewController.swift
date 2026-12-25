@@ -8,6 +8,7 @@
 import UIKit
 import Photos
 import FirebaseRemoteConfig
+import GoogleMobileAds
 
 class PhotoGridViewController: UIViewController {
     
@@ -24,8 +25,10 @@ class PhotoGridViewController: UIViewController {
     
     private var selectedAssets = Set<PHAsset>()
     
-    private var loadedAdSections = Set<Int>()
-    private var loadedAdItems = Set<Int>()
+    private var cachedNativeAds: [IndexPath: NativeAd] = [:]
+    private var failedAdIndexPaths = Set<IndexPath>()
+    private var photoSizeCache: [String: Int64] = [:]
+    private var sizeCalculationToken: Int = 0
     
     init(categoryType: PhotoCleanerViewController.PhotoCategory.CategoryType, categoryTitle: String) {
         self.categoryType = categoryType
@@ -43,8 +46,18 @@ class PhotoGridViewController: UIViewController {
         setupBackButton()
         loadAssets()
         PhotosInterstitialManager.shared.preloadInterstitialAd()
+        refreshRemoteConfigOnce()
         
         NotificationCenter.default.addObserver(self, selector: #selector(handlePremiumStatusChange), name: .premiumStatusChanged, object: nil)
+    }
+    
+    private func refreshRemoteConfigOnce() {
+        guard !AdManager.shared.hasFetchedRemoteConfig else { return }
+        AdManager.shared.fetchRemoteConfig { [weak self] in
+            DispatchQueue.main.async {
+                self?.collectionView.reloadData()
+            }
+        }
     }
     
     deinit {
@@ -78,7 +91,7 @@ class PhotoGridViewController: UIViewController {
         title = categoryTitle
         navigationItem.largeTitleDisplayMode = .never
         
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Select All", style: .plain, target: self, action: #selector(didTapSelectAll))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: L("common.select_all"), style: .plain, target: self, action: #selector(didTapSelectAll))
         
         // Setup Grid layout
         let layout = UICollectionViewFlowLayout()
@@ -106,7 +119,7 @@ class PhotoGridViewController: UIViewController {
         view.addSubview(bottomBar)
         
         deleteButton.backgroundColor = .systemRed
-        deleteButton.setTitle("Delete Selected (0)", for: .normal)
+        deleteButton.setTitle(LF("photos.delete_selected_count", 0), for: .normal)
         deleteButton.setTitleColor(.white, for: .normal)
         deleteButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .bold)
         deleteButton.layer.cornerRadius = 14
@@ -150,39 +163,41 @@ class PhotoGridViewController: UIViewController {
         case .duplicates:
             isGrouped = true
             groupedAssets = PhotoScanManager.shared.duplicateGroups
-            emptyStateView.configure(iconName: "square.fill.on.square.fill", title: "No Duplicate Photos", subtitle: "All your photos are unique and organized.", iconColor: .systemPurple)
+            emptyStateView.configure(iconName: "square.fill.on.square.fill", title: L("photos.empty_dup_title"), subtitle: L("photos.empty_dup_sub"), iconColor: .systemPurple)
             preselectDuplicates()
         case .similar:
             isGrouped = true
             groupedAssets = PhotoScanManager.shared.similarGroups
-            emptyStateView.configure(iconName: "photo.stack.fill", title: "No Similar Photos", subtitle: "No visually similar photo groups detected.", iconColor: .systemBlue)
+            emptyStateView.configure(iconName: "photo.stack.fill", title: L("photos.empty_sim_title"), subtitle: L("photos.empty_sim_sub"), iconColor: .systemBlue)
             preselectDuplicates()
         case .screenshots:
             isGrouped = false
             ungroupedAssets = PhotoScanManager.shared.screenshots
-            emptyStateView.configure(iconName: "iphone.circle.fill", title: "No Screenshots", subtitle: "No screenshots found in your photo library.", iconColor: .systemOrange)
+            emptyStateView.configure(iconName: "iphone.circle.fill", title: L("photos.empty_ss_title"), subtitle: L("photos.empty_ss_sub"), iconColor: .systemOrange)
         case .livePhotos:
             isGrouped = false
             ungroupedAssets = PhotoScanManager.shared.livePhotos
-            emptyStateView.configure(iconName: "livephoto", title: "No Live Photos", subtitle: "No Live Photos found in your library.", iconColor: .systemGreen)
+            emptyStateView.configure(iconName: "livephoto", title: L("photos.empty_live_title"), subtitle: L("photos.empty_live_sub"), iconColor: .systemGreen)
         case .bursts:
             isGrouped = false
             ungroupedAssets = PhotoScanManager.shared.burstPhotos
-            emptyStateView.configure(iconName: "burst.fill", title: "No Burst Photos", subtitle: "No burst shot series found in your library.", iconColor: .systemTeal)
+            emptyStateView.configure(iconName: "burst.fill", title: L("photos.empty_burst_title"), subtitle: L("photos.empty_burst_sub"), iconColor: .systemTeal)
         case .blurry:
             isGrouped = false
             ungroupedAssets = PhotoScanManager.shared.blurryPhotos
-            emptyStateView.configure(iconName: "drop.circle.fill", title: "No Blurry Photos", subtitle: "Your photos look sharp! No blurry photos detected.", iconColor: .systemIndigo)
+            emptyStateView.configure(iconName: "drop.circle.fill", title: L("photos.empty_blur_title"), subtitle: L("photos.empty_blur_sub"), iconColor: .systemIndigo)
         case .all:
             isGrouped = false
             ungroupedAssets = PhotoScanManager.shared.allPhotos
-            emptyStateView.configure(iconName: "photo.fill.on.rectangle.fill", title: "No Photos Found", subtitle: "Your photo library appears to be empty.", iconColor: .systemGray)
+            emptyStateView.configure(iconName: "photo.fill.on.rectangle.fill", title: L("photos.empty_all_title"), subtitle: L("photos.empty_all_sub"), iconColor: .systemGray)
         }
         
         let isEmpty = isGrouped ? groupedAssets.isEmpty : ungroupedAssets.isEmpty
         emptyStateView.isHidden = !isEmpty
         bottomBar.isHidden = isEmpty
         
+        cachedNativeAds.removeAll()
+        failedAdIndexPaths.removeAll()
         collectionView.reloadData()
         updateDeleteButtonTitle()
     }
@@ -196,15 +211,69 @@ class PhotoGridViewController: UIViewController {
     }
     
     private func updateDeleteButtonTitle() {
-        deleteButton.setTitle("Delete Selected (\(selectedAssets.count))", for: .normal)
-        deleteButton.isEnabled = !selectedAssets.isEmpty
-        deleteButton.alpha = selectedAssets.isEmpty ? 0.5 : 1.0
+        let count = selectedAssets.count
+        deleteButton.isEnabled = count > 0
+        deleteButton.alpha = count > 0 ? 1.0 : 0.5
         
         let total = getTotalAssetCount()
-        if total > 0 && selectedAssets.count == total {
-            navigationItem.rightBarButtonItem?.title = "Deselect All"
+        if total > 0 && count == total {
+            navigationItem.rightBarButtonItem?.title = L("common.deselect_all")
         } else {
-            navigationItem.rightBarButtonItem?.title = "Select All"
+            navigationItem.rightBarButtonItem?.title = L("common.select_all")
+        }
+        
+        guard count > 0 else {
+            sizeCalculationToken += 1
+            deleteButton.setTitle(LF("photos.delete_selected_count", 0), for: .normal)
+            return
+        }
+        
+        let snapshot = Array(selectedAssets)
+        let missing = snapshot.filter { photoSizeCache[$0.localIdentifier] == nil }
+        if missing.isEmpty {
+            let totalBytes = snapshot.reduce(Int64(0)) { $0 + (photoSizeCache[$1.localIdentifier] ?? 0) }
+            setDeleteButtonTitle(count: count, totalBytes: totalBytes)
+            return
+        }
+        
+        deleteButton.setTitle(LF("photos.delete_selected_count", count), for: .normal)
+        sizeCalculationToken += 1
+        let currentToken = sizeCalculationToken
+        
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var computed: [String: Int64] = [:]
+            for asset in missing {
+                let resources = PHAssetResource.assetResources(for: asset)
+                let size = resources.reduce(Int64(0)) { sum, res in
+                    if let fileSize = res.value(forKey: "fileSize") as? Int64 {
+                        return sum + fileSize
+                    }
+                    return sum
+                }
+                computed[asset.localIdentifier] = size
+            }
+            
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                for (id, bytes) in computed {
+                    self.photoSizeCache[id] = bytes
+                }
+                guard self.sizeCalculationToken == currentToken else { return }
+                let totalBytes = snapshot.reduce(Int64(0)) { $0 + (self.photoSizeCache[$1.localIdentifier] ?? 0) }
+                self.setDeleteButtonTitle(count: snapshot.count, totalBytes: totalBytes)
+            }
+        }
+    }
+    
+    private func setDeleteButtonTitle(count: Int, totalBytes: Int64) {
+        if totalBytes > 0 {
+            let formatter = ByteCountFormatter()
+            formatter.allowedUnits = [.useMB, .useGB, .useKB]
+            formatter.countStyle = .file
+            let sizeStr = formatter.string(fromByteCount: totalBytes)
+            deleteButton.setTitle(LF("photos.delete_selected_size", count, sizeStr), for: .normal)
+        } else {
+            deleteButton.setTitle(LF("photos.delete_selected_count", count), for: .normal)
         }
     }
     
@@ -250,11 +319,11 @@ class PhotoGridViewController: UIViewController {
         if !PremiumManager.shared.canDeletePhotos(count: assetsArray.count) {
             let remaining = PremiumManager.shared.getRemainingFreeDeletes()
             let message = remaining > 0 
-                ? "Free users can only delete 30 photos per day. You have \(remaining) left today, but you are trying to delete \(assetsArray.count). Upgrade to Premium for unlimited deletions!"
-                : "Daily free deletion limit of 30 photos reached. Upgrade to Premium for unlimited deletions!"
+                ? LF("common.daily_delete_limit_remaining", remaining, assetsArray.count)
+                : L("common.daily_delete_limit_zero")
             
-            let alert = UIAlertController(title: "Daily Limit Reached", message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Upgrade to Premium", style: .default, handler: { [weak self] _ in
+            let alert = UIAlertController(title: L("common.daily_limit_reached"), message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L("common.upgrade_premium"), style: .default, handler: { [weak self] _ in
                 if #available(iOS 15.0, *) {
                     let paywallVC = PaywallViewController()
                     paywallVC.source = "photo_grid_limit"
@@ -262,7 +331,7 @@ class PhotoGridViewController: UIViewController {
                     self?.present(paywallVC, animated: true)
                 }
             }))
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
             present(alert, animated: true)
             return
         }
@@ -270,9 +339,9 @@ class PhotoGridViewController: UIViewController {
         let containsBurst = assetsArray.contains(where: { $0.representsBurst })
         
         if containsBurst {
-            let alert = UIAlertController(title: "Delete Burst Photos?", message: "You have selected one or more burst photos. Deleting a burst photo will permanently delete ALL the photos contained within that burst. Do you want to continue?", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: nil))
-            alert.addAction(UIAlertAction(title: "Delete All", style: .destructive, handler: { [weak self] _ in
+            let alert = UIAlertController(title: L("photos.burst_alert_title"), message: L("photos.burst_alert_msg"), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel, handler: nil))
+            alert.addAction(UIAlertAction(title: L("common.delete_all"), style: .destructive, handler: { [weak self] _ in
                 self?.performDeletion(for: assetsArray)
             }))
             present(alert, animated: true)
@@ -282,6 +351,16 @@ class PhotoGridViewController: UIViewController {
     }
     
     private func performDeletion(for assetsArray: [PHAsset]) {
+        let freedBytes: Int64 = assetsArray.reduce(0) { sum, asset in
+            if let cached = self.photoSizeCache[asset.localIdentifier] {
+                return sum + cached
+            }
+            let size = PHAssetResource.assetResources(for: asset).reduce(Int64(0)) { resSum, res in
+                resSum + ((res.value(forKey: "fileSize") as? Int64) ?? 0)
+            }
+            return sum + size
+        }
+        
         PHPhotoLibrary.shared().performChanges {
             PHAssetChangeRequest.deleteAssets(assetsArray as NSArray)
         } completionHandler: { [weak self] success, error in
@@ -294,6 +373,23 @@ class PhotoGridViewController: UIViewController {
                     }
                     self?.removeDeletedAssets(assetsArray)
                     self?.loadAssets()
+                    if let self = self {
+                        let successVC = CleanupSuccessViewController(
+                            kind: .photos,
+                            itemCount: assetsArray.count,
+                            freedBytes: freedBytes,
+                            onDone: { [weak self] in
+                                guard let self = self else { return }
+                                PhotosInterstitialManager.shared.showAdIfAvailable(
+                                    from: self,
+                                    toggleKey: "sub_inter_show",
+                                    placement: "photos_delete",
+                                    cooldownSeconds: 20.0
+                                ) {}
+                            }
+                        )
+                        self.present(successVC, animated: true)
+                    }
                 } else if let error = error {
                     print("Error deleting assets: \(error)")
                 }
@@ -332,31 +428,34 @@ class PhotoGridViewController: UIViewController {
         PhotoScanManager.shared.similarGroups = cleanSimilars
     }
     
-    // MARK: - Native Ad Helpers (Show Native Ad after every 4 groups)
+    // MARK: - Native Ad Helpers (Show Native Ad every 6 groups / 9 items)
     private var isNativeAdEnabled: Bool {
         if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return false }
         let remoteConfig = RemoteConfig.remoteConfig()
-        return remoteConfig.configValue(forKey: "sub_native_show").boolValue
+        let show = remoteConfig.configValue(forKey: "sub_native_show").boolValue
+        let adID = (remoteConfig.configValue(forKey: "sub_native_id").stringValue ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return show && !adID.isEmpty && adID != "(empty string)" && (adID.contains("ca-app-pub-") || adID.contains("/"))
     }
     
     private func isAdSection(_ section: Int) -> Bool {
         guard isGrouped && isNativeAdEnabled else { return false }
-        return section % 10 == 0
+        return section % 7 == 0
     }
     
     private func groupIndex(forSection section: Int) -> Int {
         guard isNativeAdEnabled else { return section }
-        return section - (section / 10) - 1
+        return section - (section / 7) - 1
     }
     
     private func isAdItem(_ item: Int) -> Bool {
         guard !isGrouped && isNativeAdEnabled else { return false }
-        return item % 13 == 0
+        return item % 10 == 0
     }
     
     private func realItemIndex(forItem item: Int) -> Int {
         guard isNativeAdEnabled else { return item }
-        return item - (item / 13) - 1
+        return item - (item / 10) - 1
     }
 }
 
@@ -367,7 +466,7 @@ extension PhotoGridViewController: UICollectionViewDelegate, UICollectionViewDat
         if isGrouped {
             let count = groupedAssets.count
             if isNativeAdEnabled && count > 0 {
-                return count + (count / 9) + 1
+                return count + ((count - 1) / 6) + 1
             }
             return count
         } else {
@@ -386,43 +485,38 @@ extension PhotoGridViewController: UICollectionViewDelegate, UICollectionViewDat
         } else {
             let count = ungroupedAssets.count
             if isNativeAdEnabled && count > 0 {
-                return count + (count / 12) + 1
+                return count + ((count - 1) / 9) + 1
             }
             return count
         }
     }
     
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
-        if isGrouped {
-            if isAdSection(indexPath.section) {
-                guard let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "AdCell", for: indexPath) as? PhotoNativeAdCollectionViewCell else {
-                    return UICollectionViewCell()
-                }
-                cell.onAdLoaded = { [weak self] in
+        let isAdSlot = isGrouped ? isAdSection(indexPath.section) : isAdItem(indexPath.item)
+        if isAdSlot {
+            guard let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "AdCell", for: indexPath) as? PhotoNativeAdCollectionViewCell else {
+                return UICollectionViewCell()
+            }
+            cell.configure(
+                viewController: self,
+                indexPath: indexPath,
+                cachedAd: cachedNativeAds[indexPath],
+                analyticsPlacement: "photos_grid",
+                onAdLoaded: { [weak self] loadedAd in
                     guard let self = self else { return }
-                    if !self.loadedAdSections.contains(indexPath.section) {
-                        self.loadedAdSections.insert(indexPath.section)
+                    self.cachedNativeAds[indexPath] = loadedAd
+                    if self.failedAdIndexPaths.remove(indexPath) != nil {
+                        self.collectionView.performBatchUpdates(nil, completion: nil)
+                    }
+                },
+                onAdFailed: { [weak self] in
+                    guard let self = self else { return }
+                    if self.failedAdIndexPaths.insert(indexPath).inserted {
                         self.collectionView.performBatchUpdates(nil, completion: nil)
                     }
                 }
-                cell.configure(viewController: self)
-                return cell
-            }
-        } else {
-            if isAdItem(indexPath.item) {
-                guard let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "AdCell", for: indexPath) as? PhotoNativeAdCollectionViewCell else {
-                    return UICollectionViewCell()
-                }
-                cell.onAdLoaded = { [weak self] in
-                    guard let self = self else { return }
-                    if !self.loadedAdItems.contains(indexPath.item) {
-                        self.loadedAdItems.insert(indexPath.item)
-                        self.collectionView.performBatchUpdates(nil, completion: nil)
-                    }
-                }
-                cell.configure(viewController: self)
-                return cell
-            }
+            )
+            return cell
         }
         
         guard let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "PhotoCell", for: indexPath) as? PhotoGridCell else {
@@ -444,7 +538,10 @@ extension PhotoGridViewController: UICollectionViewDelegate, UICollectionViewDat
         }
         
         let isSelected = selectedAssets.contains(asset)
-        cell.configure(with: asset, isChecked: isSelected)
+        let cachedBytes = photoSizeCache[asset.localIdentifier]
+        cell.configure(with: asset, cachedFileSize: cachedBytes, isChecked: isSelected) { [weak self] id, bytes in
+            self?.photoSizeCache[id] = bytes
+        }
         return cell
     }
     
@@ -480,14 +577,12 @@ extension PhotoGridViewController: UICollectionViewDelegate, UICollectionViewDat
     }
     
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
-        if isGrouped {
-            if isAdSection(indexPath.section) {
-                return loadedAdSections.contains(indexPath.section) ? CGSize(width: collectionView.bounds.width - 24, height: 138) : CGSize(width: 0.1, height: 0.1)
-            }
-        } else {
-            if isAdItem(indexPath.item) {
-                return loadedAdItems.contains(indexPath.item) ? CGSize(width: collectionView.bounds.width - 24, height: 138) : CGSize(width: 0.1, height: 0.1)
-            }
+        let isAdSlot = isGrouped ? isAdSection(indexPath.section) : isAdItem(indexPath.item)
+        if isAdSlot {
+            let width = collectionView.bounds.width - 16
+            return failedAdIndexPaths.contains(indexPath)
+                ? CGSize(width: width, height: 0.1)
+                : CGSize(width: width, height: 188)
         }
         let columns: CGFloat = 3
         let width = floor((collectionView.bounds.width - (columns - 1) * 2) / columns)
@@ -510,7 +605,7 @@ extension PhotoGridViewController: UICollectionViewDelegate, UICollectionViewDat
                 return UICollectionReusableView()
             }
             let realGroupIdx = groupIndex(forSection: indexPath.section)
-            header.configure(title: "Group \(realGroupIdx + 1)")
+            header.configure(title: LF("photos.group_title", realGroupIdx + 1))
             return header
         }
         return UICollectionReusableView()
@@ -518,67 +613,19 @@ extension PhotoGridViewController: UICollectionViewDelegate, UICollectionViewDat
 }
 
 // MARK: - PhotoNativeAdCollectionViewCell
-class PhotoNativeAdCollectionViewCell: UICollectionViewCell {
-    let containerView = UIView()
-    private var nativeAdHelper: PhotosNativeAdHelper?
-    
-    var onAdLoaded: (() -> Void)?
-    
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        setupUI()
-    }
-    
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        setupUI()
-    }
-    
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        nativeAdHelper = nil
-        onAdLoaded = nil
-        // Do not remove subviews here. Let the new AdHelper overwrite them once the ad loads, 
-        // to prevent the cell from blinking blank while scrolling.
-    }
-    
-    private func setupUI() {
-        contentView.backgroundColor = .clear
-        containerView.backgroundColor = .clear // Transparent while loading
-        containerView.layer.cornerRadius = 12
-        containerView.clipsToBounds = true
-        containerView.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(containerView)
-        
-        NSLayoutConstraint.activate([
-            containerView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
-            containerView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8),
-            containerView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
-            containerView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4)
-        ])
-    }
-    
-    func configure(viewController: UIViewController) {
-        if nativeAdHelper == nil {
-            nativeAdHelper = PhotosNativeAdHelper(containerView: containerView, viewController: viewController)
-            nativeAdHelper?.onAdLoaded = { [weak self] in
-                self?.containerView.backgroundColor = .secondarySystemGroupedBackground
-                self?.onAdLoaded?()
-            }
-            nativeAdHelper?.fetchRemoteConfigAndLoadNativeAd()
-        }
-    }
-}
+typealias PhotoNativeAdCollectionViewCell = NativeAdGridCollectionViewCell
 
 // MARK: - PhotoGridCell custom cell
 class PhotoGridCell: UICollectionViewCell {
     
     private let imageView = UIImageView()
+    private let sizeLabel = UILabel()
     private let checkContainer = UIView()
     private let checkIcon = UIImageView()
     private let burstLabel = UILabel()
     
     private var imageRequestID: PHImageRequestID?
+    private var currentAssetIdentifier: String?
     
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -594,6 +641,17 @@ class PhotoGridCell: UICollectionViewCell {
         imageView.clipsToBounds = true
         imageView.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(imageView)
+        
+        // Size tag on top-left (matching VideoGridCell)
+        sizeLabel.font = .systemFont(ofSize: 10, weight: .bold)
+        sizeLabel.textColor = .white
+        sizeLabel.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+        sizeLabel.layer.cornerRadius = 4
+        sizeLabel.clipsToBounds = true
+        sizeLabel.textAlignment = .center
+        sizeLabel.isHidden = true
+        sizeLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(sizeLabel)
         
         checkContainer.layer.cornerRadius = 12
         checkContainer.layer.borderWidth = 2.0
@@ -613,6 +671,10 @@ class PhotoGridCell: UICollectionViewCell {
             imageView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             imageView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
             
+            sizeLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+            sizeLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 6),
+            sizeLabel.heightAnchor.constraint(equalToConstant: 16),
+            
             checkContainer.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
             checkContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
             checkContainer.widthAnchor.constraint(equalToConstant: 24),
@@ -625,10 +687,33 @@ class PhotoGridCell: UICollectionViewCell {
         ])
     }
     
-    func configure(with asset: PHAsset, isChecked: Bool) {
+    func configure(with asset: PHAsset, cachedFileSize: Int64?, isChecked: Bool, onSizeResolved: @escaping (String, Int64) -> Void) {
+        let assetID = asset.localIdentifier
+        currentAssetIdentifier = assetID
+        
         checkContainer.backgroundColor = isChecked ? .systemBlue : UIColor.black.withAlphaComponent(0.3)
         checkContainer.layer.borderColor = isChecked ? UIColor.systemBlue.cgColor : UIColor.white.cgColor
         checkIcon.isHidden = !isChecked
+        
+        if let bytes = cachedFileSize {
+            applySizeText(bytes)
+        } else {
+            sizeLabel.isHidden = true
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let resources = PHAssetResource.assetResources(for: asset)
+                let bytes = resources.reduce(Int64(0)) { sum, res in
+                    if let fileSize = res.value(forKey: "fileSize") as? Int64 {
+                        return sum + fileSize
+                    }
+                    return sum
+                }
+                DispatchQueue.main.async {
+                    onSizeResolved(assetID, bytes)
+                    guard let self = self, self.currentAssetIdentifier == assetID else { return }
+                    self.applySizeText(bytes)
+                }
+            }
+        }
         
         let targetSize = CGSize(width: 200, height: 200)
         let options = PHImageRequestOptions()
@@ -644,8 +729,23 @@ class PhotoGridCell: UICollectionViewCell {
         }
     }
     
+    private func applySizeText(_ bytes: Int64) {
+        guard bytes > 0 else {
+            sizeLabel.isHidden = true
+            return
+        }
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useMB, .useGB, .useKB]
+        formatter.countStyle = .file
+        sizeLabel.text = " \(formatter.string(fromByteCount: bytes)) "
+        sizeLabel.isHidden = false
+    }
+    
     override func prepareForReuse() {
         super.prepareForReuse()
+        currentAssetIdentifier = nil
+        sizeLabel.isHidden = true
+        sizeLabel.text = nil
         if let requestID = imageRequestID {
             PHImageManager.default().cancelImageRequest(requestID)
             imageRequestID = nil

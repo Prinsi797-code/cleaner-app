@@ -15,7 +15,7 @@ class SettingsViewController: UIViewController {
     private var sections: [SettingsSection] = []
     
     private var deviceName: String {
-        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        return LocalizationManager.shared.localizedDeviceName()
     }
     
     struct SettingsSection {
@@ -52,8 +52,7 @@ class SettingsViewController: UIViewController {
         
         NotificationCenter.default.addObserver(self, selector: #selector(premiumStatusChanged), name: .premiumStatusChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(consentStatusChanged), name: .consentStatusChanged, object: nil)
-        
-        SettingsInterstitialManager.shared.preloadInterstitialAd()
+        NotificationCenter.default.addObserver(self, selector: #selector(languageChanged), name: .appLanguageChanged, object: nil)
     }
     
     deinit {
@@ -75,13 +74,13 @@ class SettingsViewController: UIViewController {
         view.backgroundColor = .systemGroupedBackground
         
         // Custom Header Labels
-        titleLabel.text = "Settings"
+        titleLabel.text = L("settings.title")
         titleLabel.font = UIFont.roundedFont(ofSize: 32, weight: .bold)
         titleLabel.textColor = .label
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
         
-        subtitleLabel.text = "Configure app languages and dark mode settings."
+        subtitleLabel.text = L("settings.subtitle")
         subtitleLabel.font = UIFont.roundedFont(ofSize: 15, weight: .medium)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.numberOfLines = 0
@@ -114,40 +113,40 @@ class SettingsViewController: UIViewController {
     private func loadSettings() {
         var premiumItems: [SettingsItem] = []
         
-        premiumItems.append(SettingsItem(title: "Current Plan", icon: "crown.fill", iconColor: .systemYellow, type: .currentPlan))
+        premiumItems.append(SettingsItem(title: L("settings.item_current_plan"), icon: "crown.fill", iconColor: .systemYellow, type: .currentPlan))
         
         if !PremiumManager.shared.isPremium {
-            premiumItems.append(SettingsItem(title: "Upgrade to Premium", icon: "sparkles", iconColor: .systemYellow, type: .upgradePremium))
+            premiumItems.append(SettingsItem(title: L("settings.item_upgrade"), icon: "sparkles", iconColor: .systemYellow, type: .upgradePremium))
         }
         
-        premiumItems.append(SettingsItem(title: "Restore Purchases", icon: "arrow.clockwise.circle.fill", iconColor: .systemBlue, type: .restorePurchases))
+        premiumItems.append(SettingsItem(title: L("settings.item_restore"), icon: "arrow.clockwise.circle.fill", iconColor: .systemBlue, type: .restorePurchases))
         
         var legalItems: [SettingsItem] = [
-            SettingsItem(title: "Privacy Policy", icon: "hand.raised.fill", iconColor: .systemOrange, type: .privacyPolicy)
+            SettingsItem(title: L("settings.item_privacy_policy"), icon: "hand.raised.fill", iconColor: .systemOrange, type: .privacyPolicy)
         ]
         if GoogleMobileAdsConsentManager.shared.isPrivacyOptionsRequired {
             legalItems.append(
-                SettingsItem(title: "Privacy Settings", icon: "shield.lefthalf.filled", iconColor: .systemIndigo, type: .privacyOptions)
+                SettingsItem(title: L("settings.item_privacy_settings"), icon: "shield.lefthalf.filled", iconColor: .systemIndigo, type: .privacyOptions)
             )
         }
         legalItems.append(contentsOf: [
-            SettingsItem(title: "Rate Cleanify", icon: "star.fill", iconColor: .systemYellow, type: .rateApp),
-            SettingsItem(title: "Share Cleanify", icon: "square.and.arrow.up.fill", iconColor: .systemPink, type: .shareApp)
+            SettingsItem(title: L("settings.item_rate"), icon: "star.fill", iconColor: .systemYellow, type: .rateApp),
+            SettingsItem(title: L("settings.item_share"), icon: "square.and.arrow.up.fill", iconColor: .systemPink, type: .shareApp)
         ])
         
         sections = [
-            SettingsSection(title: "Your Plan", items: premiumItems),
-            SettingsSection(title: "How to Clean Up", items: [
-                SettingsItem(title: "View Stories", icon: "graduationcap.fill", iconColor: .systemTeal, type: .cleanupGuide)
+            SettingsSection(title: L("settings.sec_plan"), items: premiumItems),
+            SettingsSection(title: L("settings.sec_cleanup"), items: [
+                SettingsItem(title: L("settings.item_stories"), icon: "graduationcap.fill", iconColor: .systemTeal, type: .cleanupGuide)
             ]),
-            SettingsSection(title: "Junk Storage", items: [
-                SettingsItem(title: "Recently Deleted Guide", icon: "trash.fill", iconColor: .systemRed, type: .recentlyDeleted)
+            SettingsSection(title: L("settings.sec_junk"), items: [
+                SettingsItem(title: L("settings.item_recent_del"), icon: "trash.fill", iconColor: .systemRed, type: .recentlyDeleted)
             ]),
-            SettingsSection(title: "Preferences", items: [
-                SettingsItem(title: "Dark Mode", icon: "moon.fill", iconColor: .systemBlue, type: .darkMode),
-                //SettingsItem(title: "App Language", icon: "globe", iconColor: .systemGreen, type: .language)
+            SettingsSection(title: L("settings.sec_prefs"), items: [
+                SettingsItem(title: L("settings.item_dark_mode"), icon: "moon.fill", iconColor: .systemBlue, type: .darkMode),
+                SettingsItem(title: L("settings.item_language"), icon: "globe", iconColor: .systemGreen, type: .language)
             ]),
-            SettingsSection(title: "About & Legal", items: legalItems)
+            SettingsSection(title: L("settings.sec_legal"), items: legalItems)
         ]
         tableView.reloadData()
     }
@@ -157,37 +156,28 @@ class SettingsViewController: UIViewController {
     private func showRecentlyDeletedGuide() {
         AnalyticsManager.shared.logGuideOpened(guideType: "recently_deleted")
         let alert = UIAlertController(
-            title: "Recently Deleted Guide",
-            message: "iOS sandboxing prevents direct cleaning of Apple's trash album. To permanently free up space:\n\n1. Open the native Photos App\n2. Navigate to Albums tab\n3. Scroll down to 'Recently Deleted'\n4. Unlock it and tap 'Delete All'\n\nWould you like to open the Photos App now?",
+            title: L("settings.recent_guide_title"),
+            message: L("settings.recent_guide_msg"),
             preferredStyle: .alert
         )
-        alert.addAction(UIAlertAction(title: "Open Photos App", style: .default, handler: { _ in
+        alert.addAction(UIAlertAction(title: L("settings.recent_open_photos"), style: .default, handler: { _ in
             if let url = URL(string: "photos-redirect://") {
                 UIApplication.shared.open(url, options: [:], completionHandler: nil)
             }
         }))
-        alert.addAction(UIAlertAction(title: "Got It", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("common.got_it"), style: .cancel))
         present(alert, animated: true)
     }
     
     private func showLanguageSelector() {
-        let alert = UIAlertController(title: "Select Language", message: "Choose your preferred interface language.", preferredStyle: .actionSheet)
-        alert.addAction(UIAlertAction(title: "English (US)", style: .default, handler: { _ in
-            self.showToast(message: "Language set to English")
-        }))
-        alert.addAction(UIAlertAction(title: "Hindi (हिंदी)", style: .default, handler: { _ in
-            self.showToast(message: "भाषा हिंदी में सेट की गई है")
-        }))
-        alert.addAction(UIAlertAction(title: "Spanish (Español)", style: .default, handler: { _ in
-            self.showToast(message: "Idioma establecido en Español")
-        }))
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-        present(alert, animated: true)
+        let langVC = LanguageSelectionViewController(isSettingsMode: true)
+        langVC.modalPresentationStyle = .fullScreen
+        present(langVC, animated: true)
     }
     
     private func triggerShare() {
         AnalyticsManager.shared.logShareClicked()
-        let text = "Check out Cleanify! The fast and premium way to clean your \(deviceName) storage."
+        let text = LF("settings.share_text", deviceName)
         let url = URL(string: "https://apps.apple.com/app/id6760296662")!
         let items: [Any] = [text, url]
         let ac = UIActivityViewController(activityItems: items, applicationActivities: nil)
@@ -215,19 +205,19 @@ class SettingsViewController: UIViewController {
                 loadSettings()
             } catch {
                 let alert = UIAlertController(
-                    title: "Privacy Settings Unavailable",
+                    title: L("settings.privacy_unavail"),
                     message: error.localizedDescription,
                     preferredStyle: .alert
                 )
-                alert.addAction(UIAlertAction(title: "OK", style: .default))
+                alert.addAction(UIAlertAction(title: L("common.ok"), style: .default))
                 present(alert, animated: true)
             }
         }
     }
     
     private func performResetOnboarding() {
-        let alert = UIAlertController(title: "Reset Onboarding?", message: "This will clear your completed status and restart the initial onboarding flow.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "Reset", style: .destructive, handler: { _ in
+        let alert = UIAlertController(title: L("settings.reset_title"), message: L("settings.reset_msg"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("settings.reset_btn"), style: .destructive, handler: { _ in
             UserDefaults.standard.set(false, forKey: "onboarding_completed")
             
             if let sceneDelegate = UIApplication.shared.connectedScenes.first?.delegate as? SceneDelegate,
@@ -237,7 +227,7 @@ class SettingsViewController: UIViewController {
                 }, completion: nil)
             }
         }))
-        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
         present(alert, animated: true)
     }
     
@@ -312,7 +302,7 @@ extension SettingsViewController: UITableViewDelegate, UITableViewDataSource {
         case .language:
             showLanguageSelector()
         case .privacyPolicy:
-            showWebLink(title: "Privacy Policy", urlString: "https://cleanifyai.blogspot.com/")
+            showWebLink(title: L("settings.item_privacy_policy"), urlString: "https://cleanifyai.blogspot.com/")
         case .privacyOptions:
             presentPrivacyOptions()
         case .rateApp:
@@ -327,8 +317,8 @@ extension SettingsViewController: UITableViewDelegate, UITableViewDataSource {
             navigationController?.pushViewController(vc, animated: true)
         case .upgradePremium:
             if PremiumManager.shared.isPremium {
-                let alert = UIAlertController(title: "Premium Active", message: "You have unlimited access to all features and zero ads.", preferredStyle: .alert)
-                alert.addAction(UIAlertAction(title: "Awesome", style: .default))
+                let alert = UIAlertController(title: L("settings.premium_active_title"), message: L("settings.premium_active_msg"), preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: L("settings.awesome"), style: .default))
                 present(alert, animated: true)
             } else {
                 if #available(iOS 15.0, *) {
@@ -344,12 +334,12 @@ extension SettingsViewController: UITableViewDelegate, UITableViewDataSource {
                     let success = await PremiumManager.shared.restorePurchases()
                     await MainActor.run {
                         if success {
-                            let alert = UIAlertController(title: "Restored", message: "Your premium membership was successfully restored.", preferredStyle: .alert)
-                            alert.addAction(UIAlertAction(title: "OK", style: .default))
+                            let alert = UIAlertController(title: L("settings.restored_title"), message: L("settings.restored_msg"), preferredStyle: .alert)
+                            alert.addAction(UIAlertAction(title: L("common.ok"), style: .default))
                             self.present(alert, animated: true)
                         } else {
-                            let alert = UIAlertController(title: "Restore Failed", message: "No active premium subscriptions found to restore.", preferredStyle: .alert)
-                            alert.addAction(UIAlertAction(title: "OK", style: .default))
+                            let alert = UIAlertController(title: L("settings.restore_fail_title"), message: L("settings.restore_fail_msg"), preferredStyle: .alert)
+                            alert.addAction(UIAlertAction(title: L("common.ok"), style: .default))
                             self.present(alert, animated: true)
                         }
                     }
@@ -363,6 +353,12 @@ extension SettingsViewController: UITableViewDelegate, UITableViewDataSource {
     }
     
     @objc private func consentStatusChanged() {
+        loadSettings()
+    }
+    
+    @objc private func languageChanged() {
+        titleLabel.text = L("settings.title")
+        subtitleLabel.text = L("settings.subtitle")
         loadSettings()
     }
 }
@@ -443,20 +439,24 @@ class SettingsCell: UITableViewCell {
             if PremiumManager.shared.isPremium {
                 if let planID = PremiumManager.shared.activePlanID {
                     if planID.contains("weekly") {
-                        detailLabel.text = "Weekly Plan"
+                        detailLabel.text = L("settings.plan_weekly")
                     } else if planID.contains("monthly") {
-                        detailLabel.text = "Monthly Plan"
+                        detailLabel.text = L("settings.plan_monthly")
                     } else if planID.contains("yearly") {
-                        detailLabel.text = "Yearly Plan"
+                        detailLabel.text = L("settings.plan_yearly")
                     } else {
-                        detailLabel.text = "Premium Pro"
+                        detailLabel.text = L("settings.plan_pro")
                     }
                 } else {
-                    detailLabel.text = "Premium Pro"
+                    detailLabel.text = L("settings.plan_pro")
                 }
             } else {
-                detailLabel.text = "Free Plan"
+                detailLabel.text = L("settings.plan_free")
             }
+            detailLabel.isHidden = false
+        } else if item.type == .language {
+            accessoryType = .disclosureIndicator
+            detailLabel.text = LocalizationManager.shared.currentLanguage.nativeName
             detailLabel.isHidden = false
         } else {
             accessoryType = .disclosureIndicator

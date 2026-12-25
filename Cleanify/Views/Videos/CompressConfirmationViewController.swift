@@ -68,7 +68,7 @@ class CompressConfirmationViewController: UIViewController {
         imageCardView.addSubview(heroImageView)
         
         // Title
-        titleLabel.text = "Compress Video?"
+        titleLabel.text = L("videos.comp_confirm_title")
         titleLabel.font = UIFont.roundedFont(ofSize: 24, weight: .bold)
         titleLabel.textColor = .label
         titleLabel.textAlignment = .center
@@ -76,7 +76,7 @@ class CompressConfirmationViewController: UIViewController {
         contentView.addSubview(titleLabel)
         
         // Description
-        descriptionLabel.text = "This will compress your video to 720p HD resolution to save up to 80% storage space while preserving great visual quality."
+        descriptionLabel.text = L("videos.comp_confirm_desc")
         descriptionLabel.font = UIFont.roundedFont(ofSize: 15, weight: .medium)
         descriptionLabel.textColor = .secondaryLabel
         descriptionLabel.textAlignment = .center
@@ -85,7 +85,7 @@ class CompressConfirmationViewController: UIViewController {
         contentView.addSubview(descriptionLabel)
         
         // Compress Button
-        compressButton.setTitle("Compress Video", for: .normal)
+        compressButton.setTitle(L("videos.comp_confirm_btn"), for: .normal)
         compressButton.titleLabel?.font = UIFont.roundedFont(ofSize: 18, weight: .bold)
         compressButton.setTitleColor(.white, for: .normal)
         compressButton.backgroundColor = .systemBlue
@@ -99,7 +99,7 @@ class CompressConfirmationViewController: UIViewController {
         contentView.addSubview(compressButton)
         
         // Cancel Button
-        cancelButton.setTitle("Cancel", for: .normal)
+        cancelButton.setTitle(L("common.cancel"), for: .normal)
         cancelButton.titleLabel?.font = UIFont.roundedFont(ofSize: 16, weight: .bold)
         cancelButton.setTitleColor(.systemRed, for: .normal)
         cancelButton.addTarget(self, action: #selector(didTapCancel), for: .touchUpInside)

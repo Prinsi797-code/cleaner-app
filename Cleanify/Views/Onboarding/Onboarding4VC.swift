@@ -11,9 +11,9 @@ class Onboarding4VC: UIViewController {
     
     // Option Cards Stack
     private let optionsStack = UIStackView()
-    private let option1Card = OptionSelectionCard(title: "My storage is full", icon: "exclamationmark.triangle.fill", iconColor: .systemRed)
-    private let option2Card = OptionSelectionCard(title: "I want to organize photos", icon: "photo.on.rectangle.angled", iconColor: .systemBlue)
-    private let option3Card = OptionSelectionCard(title: "I am just curious", icon: "eye.fill", iconColor: .systemGreen)
+    private let option1Card = OptionSelectionCard(title: L("onboarding.4.option1"), icon: "exclamationmark.triangle.fill", iconColor: .systemRed)
+    private let option2Card = OptionSelectionCard(title: L("onboarding.4.option2"), icon: "photo.on.rectangle.angled", iconColor: .systemBlue)
+    private let option3Card = OptionSelectionCard(title: L("onboarding.4.option3"), icon: "eye.fill", iconColor: .systemGreen)
     
     // Continue Button
     private let continueButton = UIButton(type: .system)
@@ -51,16 +51,14 @@ class Onboarding4VC: UIViewController {
         setupTheme()
         setupUI()
         setupConstraints()
-        prepareForAnimation()
-        selectedIndex = nil
+        highlightSelection(index: 1)
         
-        bannerAdHelper = CommonBannerAdHelper(containerView: bannerContainerView, viewController: self, heightConstraint: bannerHeightConstraint)
+        bannerAdHelper = CommonBannerAdHelper(containerView: bannerContainerView, viewController: self, heightConstraint: bannerHeightConstraint, preloadNextOnDisplay: false)
         bannerAdHelper?.fetchRemoteConfigAndLoadBannerAd()
     }
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        animateIn()
         AnalyticsManager.shared.logOnboardingStepViewed(step: 4, title: "Select Main Problem")
     }
     
@@ -77,7 +75,7 @@ class Onboarding4VC: UIViewController {
         scrollView.addSubview(contentView)
         
         // Title
-        titleLabel.text = "What is your focus?"
+        titleLabel.text = L("onboarding.4.title")
         titleLabel.textColor = .label
         titleLabel.font = UIFont.roundedFont(ofSize: 32, weight: .bold)
         titleLabel.textAlignment = .center
@@ -88,7 +86,7 @@ class Onboarding4VC: UIViewController {
         contentView.addSubview(titleLabel)
         
         // Subtitle
-        subtitleLabel.text = "Select the main problem you'd like to resolve so we can personalize your experience."
+        subtitleLabel.text = L("onboarding.4.subtitle")
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.font = UIFont.roundedFont(ofSize: 16, weight: .medium)
         subtitleLabel.textAlignment = .center
@@ -114,7 +112,7 @@ class Onboarding4VC: UIViewController {
         
         // Action Button
         continueButton.backgroundColor = .label
-        continueButton.setTitle("Get Started ", for: .normal)
+        continueButton.setTitle(L("onboarding.4.get_started"), for: .normal)
         continueButton.setImage(UIImage(systemName: "sparkles"), for: .normal)
         continueButton.semanticContentAttribute = .forceRightToLeft
         continueButton.setTitleColor(.systemBackground, for: .normal)
@@ -130,17 +128,17 @@ class Onboarding4VC: UIViewController {
         
         continueButton.translatesAutoresizingMaskIntoConstraints = false
         continueButton.addTarget(self, action: #selector(didTapContinue), for: .touchUpInside)
-        contentView.addSubview(continueButton)
+        view.addSubview(continueButton)
         
         // Banner Ad Container
-        bannerContainerView.translatesAutoresizingMaskIntoConstraints = false
-        bannerContainerView.backgroundColor = .clear
-        bannerContainerView.isHidden = true
+        OnboardingTransitionHelper.styleBannerContainer(bannerContainerView)
         view.addSubview(bannerContainerView)
     }
     
     private func setupConstraints() {
         bannerHeightConstraint = bannerContainerView.heightAnchor.constraint(equalToConstant: 0)
+        let aboveBannerConstraint = continueButton.bottomAnchor.constraint(equalTo: bannerContainerView.topAnchor, constant: -10)
+        aboveBannerConstraint.priority = .defaultHigh
         
         NSLayoutConstraint.activate([
             bannerContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -148,10 +146,16 @@ class Onboarding4VC: UIViewController {
             bannerContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             bannerHeightConstraint,
             
-            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            continueButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            continueButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            continueButton.heightAnchor.constraint(equalToConstant: 56),
+            continueButton.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            aboveBannerConstraint,
+            
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bannerContainerView.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: continueButton.topAnchor, constant: -12),
             
             contentView.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
             contentView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
@@ -159,7 +163,7 @@ class Onboarding4VC: UIViewController {
             contentView.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
             contentView.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
             
-            titleLabel.topAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.topAnchor, constant: 20),
+            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 20),
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
             
@@ -167,45 +171,15 @@ class Onboarding4VC: UIViewController {
             subtitleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 32),
             subtitleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -32),
             
-            optionsStack.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 40),
+            optionsStack.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 32),
             optionsStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             optionsStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
+            optionsStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -16),
             
             option1Card.heightAnchor.constraint(equalToConstant: 80),
             option2Card.heightAnchor.constraint(equalToConstant: 80),
-            option3Card.heightAnchor.constraint(equalToConstant: 80),
-            
-            continueButton.topAnchor.constraint(equalTo: optionsStack.bottomAnchor, constant: 36),
-            continueButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
-            continueButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
-            continueButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -28),
-            continueButton.heightAnchor.constraint(equalToConstant: 56)
+            option3Card.heightAnchor.constraint(equalToConstant: 80)
         ])
-    }
-    
-    // MARK: - Animations
-    private func prepareForAnimation() {
-        let elements = [titleLabel, subtitleLabel, option1Card, option2Card, option3Card, continueButton]
-        for (index, element) in elements.enumerated() {
-            element.alpha = 0
-            element.transform = CGAffineTransform(translationX: 0, y: 30 + CGFloat(index * 10))
-        }
-    }
-    
-    private func animateIn() {
-        let elements = [titleLabel, subtitleLabel, option1Card, option2Card, option3Card, continueButton]
-        
-        for (index, element) in elements.enumerated() {
-            UIView.animate(withDuration: 0.8,
-                           delay: 0.1 + Double(index) * 0.1,
-                           usingSpringWithDamping: 0.8,
-                           initialSpringVelocity: 0.5,
-                           options: .curveEaseOut,
-                           animations: {
-                element.alpha = index == 5 && self.selectedIndex == nil ? 0.5 : 1 // Adjust button alpha
-                element.transform = .identity
-            }, completion: nil)
-        }
     }
     
     // MARK: - Handlers
@@ -236,33 +210,32 @@ class Onboarding4VC: UIViewController {
     
     @objc private func didTapContinue() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        
-        UIView.animate(withDuration: 0.1, animations: {
-            self.continueButton.transform = CGAffineTransform(scaleX: 0.95, y: 0.95)
-        }) { _ in
-            UIView.animate(withDuration: 0.1, animations: {
-                self.continueButton.transform = .identity
-            }) { _ in
-                self.completeOnboarding()
-            }
-        }
+        completeOnboarding()
     }
     
     private func completeOnboarding() {
         let selectedName: String
+        let selectedDisplayTitle: String
         switch selectedIndex {
-        case 1: selectedName = "My storage is full"
-        case 2: selectedName = "I want to organize photos"
-        case 3: selectedName = "I am just curious"
-        default: selectedName = "None"
+        case 1:
+            selectedName = "My storage is full"
+            selectedDisplayTitle = L("onboarding.4.option1")
+        case 2:
+            selectedName = "I want to organize photos"
+            selectedDisplayTitle = L("onboarding.4.option2")
+        case 3:
+            selectedName = "I am just curious"
+            selectedDisplayTitle = L("onboarding.4.option3")
+        default:
+            selectedName = "My storage is full"
+            selectedDisplayTitle = L("onboarding.4.option1")
         }
         AnalyticsManager.shared.logOnboardingCompleted(selectedOption: selectedName)
         
-        UserDefaults.standard.set(true, forKey: "onboarding_completed")
-        if let window = self.view.window {
-            UIView.transition(with: window, duration: 0.45, options: .transitionCrossDissolve, animations: {
-                window.rootViewController = RootContainerVC()
-            }, completion: nil)
-        }
+        let prepVC = OnboardingPrepViewController(
+            selectedGoalTitle: selectedDisplayTitle,
+            analyticsGoalName: selectedName
+        )
+        OnboardingTransitionHelper.pushRoot(from: self, to: prepVC)
     }
 }

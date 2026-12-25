@@ -78,7 +78,7 @@ class VideoScanManager {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
             
-            progressHandler("Scanning videos list...", 0.2)
+            progressHandler(L("scan_prog.videos_list"), 0.2)
             
             let fetchOptions = PHFetchOptions()
             fetchOptions.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
@@ -101,7 +101,7 @@ class VideoScanManager {
                 // Update log progress slightly
                 if index % 10 == 0 && totalCount > 0 {
                     let ratio = Double(index) / Double(totalCount)
-                    progressHandler("Evaluating video sizes...", 0.2 + (ratio * 0.6))
+                    progressHandler(L("scan_prog.videos_eval"), 0.2 + (ratio * 0.6))
                 }
                 
                 // Large videos threshold: 100 MB
@@ -122,7 +122,7 @@ class VideoScanManager {
             self.largeVideos = tempLarge
             self.oldVideos = tempOld
             
-            progressHandler("Finalizing video metrics...", 0.95)
+            progressHandler(L("scan_prog.videos_fin"), 0.95)
             DispatchQueue.main.async {
                 completion()
             }

@@ -1,14 +1,14 @@
+//
+//  RewardedAdManager.swift
+//  Cleanify
+//
+
 import UIKit
 import FirebaseRemoteConfig
 import GoogleMobileAds
 
-class RewardedAdManager: NSObject, FullScreenContentDelegate {
+class RewardedAdManager: NSObject {
     static let shared = RewardedAdManager()
-    
-    private var rewardedAd: RewardedAd?
-    private var isLoading = false
-    private var pendingCompletionAction: ((Bool) -> Void)?
-    private var earnedReward: Bool = false
     
     override private init() {
         super.init()
@@ -18,28 +18,20 @@ class RewardedAdManager: NSObject, FullScreenContentDelegate {
         let rc = RemoteConfig.remoteConfig()
         let adUnitID = (rc.configValue(forKey: "sub_reward_id").stringValue ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !adUnitID.isEmpty, adUnitID != "(empty string)", (adUnitID.contains("ca-app-pub-") || adUnitID.contains("/")) else {
+        guard AdManager.isValidAdUnitID(adUnitID) else {
             return nil
         }
         return adUnitID
     }
     
-    func preloadRewardedAd() {
-        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return }
-        guard rewardedAd == nil, !isLoading else { return }
-        guard let adUnitID = getRewardAdUnitID() else { return }
-        
-        isLoading = true
-        RewardedAd.load(with: adUnitID, request: Request()) { [weak self] ad, error in
-            self?.isLoading = false
-            if let error = error {
-                print("[RewardedAdManager] Failed to load: \(error.localizedDescription)")
-                return
-            }
-            self?.rewardedAd = ad
-            self?.rewardedAd?.fullScreenContentDelegate = self
-            print("[RewardedAdManager] Preloaded successfully!")
-        }
+    func isFeatureToggleEnabled(_ toggleKey: String) -> Bool {
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return false }
+        let isEnabled = RemoteConfig.remoteConfig().configValue(forKey: toggleKey).boolValue
+        return isEnabled && getRewardAdUnitID() != nil
+    }
+    
+    func preloadRewardedAd(originScreen: String = "Preload") {
+        AdManager.shared.preloadRewardedAd(placementIdKey: "sub_reward_id", toggleKey: nil, originScreen: originScreen)
     }
     
     func isAdRequired(key: String = "reward") -> Bool {
@@ -49,7 +41,7 @@ class RewardedAdManager: NSObject, FullScreenContentDelegate {
     
     func canShowAd() -> Bool {
         if !isAdRequired() { return true }
-        return rewardedAd != nil
+        return AdManager.shared.hasAnyReadyRewardedAd
     }
     
     func loadAdOnDemand(completion: @escaping (Bool) -> Void) {
@@ -57,70 +49,124 @@ class RewardedAdManager: NSObject, FullScreenContentDelegate {
             completion(true)
             return
         }
-        if rewardedAd != nil {
+        if AdManager.shared.hasAnyReadyRewardedAd {
             completion(true)
             return
         }
-        guard let adUnitID = getRewardAdUnitID() else {
-            completion(false)
-            return
+        var didComplete = false
+        var loadObs: NSObjectProtocol?
+        var failObs: NSObjectProtocol?
+        
+        let cleanup = {
+            if let obs = loadObs { NotificationCenter.default.removeObserver(obs) }
+            if let obs = failObs { NotificationCenter.default.removeObserver(obs) }
+            loadObs = nil
+            failObs = nil
         }
         
-        isLoading = true
-        RewardedAd.load(with: adUnitID, request: Request()) { [weak self] ad, error in
-            self?.isLoading = false
-            if let error = error {
-                print("[RewardedAdManager] On demand load failed: \(error.localizedDescription)")
-                completion(false)
-                return
-            }
-            self?.rewardedAd = ad
-            self?.rewardedAd?.fullScreenContentDelegate = self
-            print("[RewardedAdManager] Loaded ad on demand successfully!")
+        loadObs = NotificationCenter.default.addObserver(forName: AdManager.rewardedAdDidLoadNotification, object: nil, queue: .main) { _ in
+            guard !didComplete else { return }
+            didComplete = true
+            cleanup()
             completion(true)
         }
+        failObs = NotificationCenter.default.addObserver(forName: AdManager.rewardedAdDidFailNotification, object: nil, queue: .main) { _ in
+            guard !didComplete else { return }
+            didComplete = true
+            cleanup()
+            completion(false)
+        }
+        
+        preloadRewardedAd(originScreen: "OnDemand")
     }
     
-    func showRewardedAd(from vc: UIViewController, completion: @escaping (Bool) -> Void) {
+    func showRewardedAd(from vc: UIViewController, rewardType: String = "compress_or_clean", completion: @escaping (Bool) -> Void) {
         if !isAdRequired() {
             completion(true)
             return
         }
         
-        guard let ad = rewardedAd else {
-            print("[RewardedAdManager] Ad not ready")
-            preloadRewardedAd()
-            completion(false)
+        AdManager.shared.showRewardedIfAvailable(
+            placementIdKey: "sub_reward_id",
+            toggleKey: nil,
+            from: vc,
+            action: rewardType,
+            onReward: {
+                AnalyticsManager.shared.logRewardedAdCompleted(rewardType: rewardType)
+                completion(true)
+            },
+            onUnavailableOrClosedWithoutReward: {
+                completion(false)
+            }
+        )
+    }
+    
+    /// Presents pooled rewarded ad immediately, or loads on demand with cancelable spinner (rescuing loaded ads if cancelled!).
+    func presentWithLoadingIfNeeded(from vc: UIViewController, rewardType: String, completion: @escaping (Bool) -> Void) {
+        if PremiumManager.shared.isPremium || !isAdRequired() {
+            completion(true)
             return
         }
         
-        self.earnedReward = false
-        self.pendingCompletionAction = completion
-        ad.present(from: vc) { [weak self] in
-            // Reward granted
-            AnalyticsManager.shared.logRewardedAdCompleted(rewardType: "compress_or_clean")
-            self?.earnedReward = true
-        }
+        var didCancel = false
+        var loadingAlert: UIAlertController?
         
-        self.rewardedAd = nil
-        preloadRewardedAd()
-    }
-    
-    // MARK: - FullScreenContentDelegate
-    func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
-        print("[RewardedAdManager] Ad dismissed")
-        let action = pendingCompletionAction
-        let success = earnedReward
-        pendingCompletionAction = nil
-        earnedReward = false
-        action?(success)
-    }
-    
-    func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
-        print("[RewardedAdManager] Failed to present: \(error)")
-        let action = pendingCompletionAction
-        pendingCompletionAction = nil
-        earnedReward = false
-        action?(false)
+        AdManager.shared.loadAndShowRewardedAd(
+            placementIdKey: "sub_reward_id",
+            toggleKey: nil,
+            from: vc,
+            action: rewardType,
+            shouldPresent: { [weak vc] in
+                guard !didCancel, let vc = vc else { return false }
+                return AdManager.isViewControllerActive(vc)
+            },
+            onNeedWait: { [weak vc] in
+                guard let vc = vc else { return }
+                let alert = UIAlertController(title: L("common.loading_ad"), message: nil, preferredStyle: .alert)
+                let spinnerVC = UIViewController()
+                spinnerVC.preferredContentSize = CGSize(width: 240, height: 70)
+                let indicator = UIActivityIndicatorView(style: .large)
+                indicator.translatesAutoresizingMaskIntoConstraints = false
+                indicator.startAnimating()
+                spinnerVC.view.addSubview(indicator)
+                NSLayoutConstraint.activate([
+                    indicator.centerXAnchor.constraint(equalTo: spinnerVC.view.centerXAnchor),
+                    indicator.centerYAnchor.constraint(equalTo: spinnerVC.view.centerYAnchor)
+                ])
+                alert.setValue(spinnerVC, forKey: "contentViewController")
+                alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel, handler: { _ in
+                    didCancel = true
+                }))
+                loadingAlert = alert
+                vc.present(alert, animated: true)
+            },
+            onReadyToDismissPrompt: { readyToShow in
+                if let alert = loadingAlert {
+                    loadingAlert = nil
+                    alert.dismiss(animated: true) {
+                        readyToShow()
+                    }
+                } else {
+                    readyToShow()
+                }
+            },
+            onLoadFailed: {
+                if let alert = loadingAlert {
+                    loadingAlert = nil
+                    alert.dismiss(animated: true) {
+                        completion(false)
+                    }
+                } else {
+                    completion(false)
+                }
+            },
+            onReward: {
+                AnalyticsManager.shared.logRewardedAdCompleted(rewardType: rewardType)
+                completion(true)
+            },
+            onClosedWithoutReward: {
+                completion(false)
+            }
+        )
     }
 }

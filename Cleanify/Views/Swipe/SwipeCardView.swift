@@ -8,9 +8,14 @@ import Photos
 import AVFoundation
 
 protocol SwipeCardDelegate: AnyObject {
+    func canSwipeCard(_ card: SwipeCardView) -> Bool
     func cardDidSwipeLeft(_ card: SwipeCardView)
     func cardDidSwipeRight(_ card: SwipeCardView)
     func cardDidSwipeDown(_ card: SwipeCardView)
+}
+
+extension SwipeCardDelegate {
+    func canSwipeCard(_ card: SwipeCardView) -> Bool { true }
 }
 
 class SwipeCardView: UIView {
@@ -276,8 +281,16 @@ class SwipeCardView: UIView {
                 resetCard()
                 delegate?.cardDidSwipeDown(self)
             } else if translation.x > 120 {
+                if delegate?.canSwipeCard(self) == false {
+                    resetCard()
+                    return
+                }
                 swipeRightAction()
             } else if translation.x < -120 {
+                if delegate?.canSwipeCard(self) == false {
+                    resetCard()
+                    return
+                }
                 swipeLeftAction()
             } else {
                 resetCard()

@@ -5,6 +5,7 @@
 
 import UIKit
 import Photos
+import FirebaseRemoteConfig
 
 class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, SwipeCardDelegate {
     
@@ -36,10 +37,35 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
     private let deleteButton = UIButton(type: .system)
     private let emptyStateView = EmptyStateView(
         iconName: "sparkles.rectangle.stack.fill",
-        title: "All Sorted!",
-        subtitle: "You have reviewed all items in this section.",
+        title: L("swipe.empty_title"),
+        subtitle: L("swipe.empty_sub"),
         iconColor: .systemGreen
     )
+    
+    private let bannerContainerView = UIView()
+    private var bannerHeightConstraint: NSLayoutConstraint!
+    private var bannerAdHelper: CommonBannerAdHelper?
+    
+    private let freeSwipesKey = "swipe_free_swipes_remaining"
+    private let freeSwipesInitializedKey = "swipe_free_swipes_initialized"
+    
+    private var remainingFreeSwipes: Int {
+        get {
+            if !UserDefaults.standard.bool(forKey: freeSwipesInitializedKey) {
+                UserDefaults.standard.set(true, forKey: freeSwipesInitializedKey)
+                UserDefaults.standard.set(15, forKey: freeSwipesKey)
+            }
+            return UserDefaults.standard.integer(forKey: freeSwipesKey)
+        }
+        set {
+            UserDefaults.standard.set(max(0, newValue), forKey: freeSwipesKey)
+        }
+    }
+    
+    private var isSwipeLimitActive: Bool {
+        if PremiumManager.shared.isPremium { return false }
+        return RemoteConfig.remoteConfig().configValue(forKey: "sub_swipe_reward_show").boolValue
+    }
     
     enum Category: String, CaseIterable {
         case all = "All Photos"
@@ -47,19 +73,29 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
         case videos = "Videos"
         case duplicates = "Duplicates"
         case similar = "Similar"
+        
+        var localizedTitle: String {
+            switch self {
+            case .all: return L("swipe.cat_all")
+            case .screenshots: return L("swipe.cat_screenshots")
+            case .videos: return L("swipe.cat_videos")
+            case .duplicates: return L("swipe.cat_duplicates")
+            case .similar: return L("swipe.cat_similar")
+            }
+        }
     }
     private var selectedCategory: Category = .all
     
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        title = "Swipe to Sort"
+        title = L("swipe.title")
         
         setupBackButton()
         PhotosInterstitialManager.shared.preloadInterstitialAd()
         
         if #available(iOS 26.0, *) {
-            confirmDeleteButton = UIBarButtonItem(title: "Delete (0)", style: .prominent, target: self, action: #selector(handleDeleteSelected))
+            confirmDeleteButton = UIBarButtonItem(title: LF("swipe.delete_count", 0), style: .prominent, target: self, action: #selector(handleDeleteSelected))
         } else {
             // Fallback on earlier versions
         }
@@ -70,6 +106,28 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
         setupCategoriesUI()
         setupUI()
         loadPhotos(for: .all)
+        
+        bannerAdHelper = CommonBannerAdHelper(
+            containerView: bannerContainerView,
+            viewController: self,
+            heightConstraint: bannerHeightConstraint,
+            analyticsPlacement: "swipe_photos_banner",
+            preloadNextOnDisplay: false
+        )
+        bannerAdHelper?.fetchRemoteConfigAndLoadBannerAd()
+        
+        NotificationCenter.default.addObserver(self, selector: #selector(handlePremiumChanged), name: .premiumStatusChanged, object: nil)
+    }
+    
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+    
+    @objc private func handlePremiumChanged() {
+        updateProgress()
+        if PremiumManager.shared.isPremium {
+            bannerAdHelper?.hideBanner()
+        }
     }
     
     private func setupBackButton() {
@@ -135,7 +193,7 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
         
         for category in Category.allCases {
             let btn = UIButton(type: .system)
-            btn.setTitle(category.rawValue, for: .normal)
+            btn.setTitle(category.localizedTitle, for: .normal)
             btn.titleLabel?.font = UIFont.roundedFont(ofSize: 14, weight: .bold)
             btn.layer.cornerRadius = 16
             btn.contentEdgeInsets = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
@@ -168,7 +226,7 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
             case .screenshots:
                 count = PhotoScanManager.shared.screenshots.filter { !interactedAssets.contains($0.localIdentifier) }.count
             case .videos:
-                btn.setTitle(category.rawValue, for: .normal)
+                btn.setTitle(category.localizedTitle, for: .normal)
                 continue
             case .duplicates:
                 count = PhotoScanManager.shared.duplicateGroups.flatMap { $0.assets }.filter { !interactedAssets.contains($0.localIdentifier) }.count
@@ -176,7 +234,7 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
                 count = PhotoScanManager.shared.similarGroups.flatMap { $0.assets }.filter { !interactedAssets.contains($0.localIdentifier) }.count
             }
             
-            btn.setTitle("\(category.rawValue) (\(count))", for: .normal)
+            btn.setTitle("\(category.localizedTitle) (\(count))", for: .normal)
         }
     }
     
@@ -198,7 +256,7 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
         view.addSubview(emptyStateView)
         
         deleteButton.translatesAutoresizingMaskIntoConstraints = false
-        deleteButton.setTitle("Delete 0 Photos", for: .normal)
+        deleteButton.setTitle(L("swipe.delete_zero_photos"), for: .normal)
         deleteButton.backgroundColor = .systemRed
         deleteButton.setTitleColor(.white, for: .normal)
         deleteButton.titleLabel?.font = UIFont.roundedFont(ofSize: 18, weight: .bold)
@@ -207,18 +265,36 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
         deleteButton.addTarget(self, action: #selector(handleDeleteSelected), for: .touchUpInside)
         view.addSubview(deleteButton)
         
+        bannerContainerView.translatesAutoresizingMaskIntoConstraints = false
+        bannerContainerView.backgroundColor = .clear
+        bannerContainerView.isHidden = true
+        view.addSubview(bannerContainerView)
+        
         setupButtons()
         
+        bannerHeightConstraint = bannerContainerView.heightAnchor.constraint(equalToConstant: 0)
+        let controlsBottomToBanner = bottomControlsView.bottomAnchor.constraint(equalTo: bannerContainerView.topAnchor, constant: -16)
+        controlsBottomToBanner.priority = .defaultHigh
+        let deleteBottomToBanner = deleteButton.bottomAnchor.constraint(equalTo: bannerContainerView.topAnchor, constant: -16)
+        deleteBottomToBanner.priority = .defaultHigh
+        
         NSLayoutConstraint.activate([
+            bannerContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bannerContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bannerContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            bannerHeightConstraint,
+            
             progressLabel.topAnchor.constraint(equalTo: categoriesScrollView.bottomAnchor, constant: 12),
             progressLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             
             cardContainer.topAnchor.constraint(equalTo: progressLabel.bottomAnchor, constant: 12),
             cardContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             cardContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
-            cardContainer.bottomAnchor.constraint(equalTo: bottomControlsView.topAnchor, constant: -24),
+            cardContainer.bottomAnchor.constraint(equalTo: bottomControlsView.topAnchor, constant: -20),
             
-            bottomControlsView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -24),
+            controlsBottomToBanner,
+            bottomControlsView.bottomAnchor.constraint(lessThanOrEqualTo: bannerContainerView.topAnchor, constant: -16),
+            bottomControlsView.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
             bottomControlsView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
             bottomControlsView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
             bottomControlsView.heightAnchor.constraint(equalToConstant: 80),
@@ -231,7 +307,9 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
             deleteButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             deleteButton.widthAnchor.constraint(equalToConstant: 240),
             deleteButton.heightAnchor.constraint(equalToConstant: 56),
-            deleteButton.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -32)
+            deleteBottomToBanner,
+            deleteButton.bottomAnchor.constraint(lessThanOrEqualTo: bannerContainerView.topAnchor, constant: -16),
+            deleteButton.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16)
         ])
     }
     
@@ -273,8 +351,8 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
         let trashBtn = createButton(icon: "xmark", color: .systemRed, size: 80, action: #selector(handleTrash))
         let keepBtn = createButton(icon: "heart.fill", color: .systemGreen, size: 80, action: #selector(handleKeep))
         
-        stackView.addArrangedSubview(undoBtn)
         stackView.addArrangedSubview(trashBtn)
+        stackView.addArrangedSubview(undoBtn)
         stackView.addArrangedSubview(keepBtn)
         
         self.undoButton.isHidden = true
@@ -399,11 +477,66 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
     }
     
     private func updateProgress() {
-        progressLabel.text = "\(currentIndex) / \(allAssets.count)"
+        if isSwipeLimitActive {
+            progressLabel.text = LF("swipe.progress_free", currentIndex, allAssets.count, remainingFreeSwipes)
+        } else {
+            progressLabel.text = "\(currentIndex) / \(allAssets.count)"
+        }
         undoButton.isHidden = (currentIndex == 0)
         
         if currentIndex >= allAssets.count {
             showEmptyState()
+        }
+    }
+    
+    private func checkSwipeAllowanceAndPromptIfNeeded() -> Bool {
+        guard isSwipeLimitActive else { return true }
+        if remainingFreeSwipes > 0 { return true }
+        presentUnlockMoreSwipesAlert()
+        return false
+    }
+    
+    private func presentUnlockMoreSwipesAlert() {
+        let alert = UIAlertController(
+            title: L("swipe.limit_title"),
+            message: L("swipe.limit_msg"),
+            preferredStyle: .alert
+        )
+        if RewardedAdManager.shared.isAdRequired() {
+            alert.addAction(UIAlertAction(title: L("swipe.watch_15"), style: .default, handler: { [weak self] _ in
+                guard let self = self else { return }
+                RewardedAdManager.shared.presentWithLoadingIfNeeded(from: self, rewardType: "swipe_15_more") { granted in
+                    if granted {
+                        self.remainingFreeSwipes += 15
+                        self.updateProgress()
+                    } else {
+                        let failAlert = UIAlertController(
+                            title: L("common.ad_not_ready"),
+                            message: L("common.ad_not_ready_shortly"),
+                            preferredStyle: .alert
+                        )
+                        failAlert.addAction(UIAlertAction(title: L("common.upgrade_premium"), style: .default, handler: { [weak self] _ in
+                            self?.openPaywallFromSwipe()
+                        }))
+                        failAlert.addAction(UIAlertAction(title: L("common.ok"), style: .cancel))
+                        self.present(failAlert, animated: true)
+                    }
+                }
+            }))
+        }
+        alert.addAction(UIAlertAction(title: L("common.upgrade_premium"), style: .default, handler: { [weak self] _ in
+            self?.openPaywallFromSwipe()
+        }))
+        alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
+        present(alert, animated: true)
+    }
+    
+    private func openPaywallFromSwipe() {
+        if #available(iOS 15.0, *) {
+            let paywallVC = PaywallViewController()
+            paywallVC.source = "swipe_limit_reward"
+            paywallVC.modalPresentationStyle = .fullScreen
+            present(paywallVC, animated: true)
         }
     }
     
@@ -413,16 +546,16 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
         deleteButton.isHidden = trashedAssets.isEmpty
         
         let totalBytes = trashedAssets.values.compactMap { trashedAssetSizes[$0.localIdentifier] }.reduce(0, +)
-        deleteButton.setTitle("Delete \(trashedAssets.count) Items • \(formatBytes(totalBytes))", for: .normal)
+        deleteButton.setTitle(LF("swipe.delete_items_size", trashedAssets.count, formatBytes(totalBytes)), for: .normal)
     }
     
     private func updateConfirmDeleteButton() {
         if trashedAssets.isEmpty {
-            confirmDeleteButton.title = "Delete (0)"
+            confirmDeleteButton.title = LF("swipe.delete_count", 0)
             confirmDeleteButton.isEnabled = false
         } else {
             let totalBytes = trashedAssets.values.compactMap { trashedAssetSizes[$0.localIdentifier] }.reduce(0, +)
-            confirmDeleteButton.title = "Delete (\(trashedAssets.count)) • \(formatBytes(totalBytes))"
+            confirmDeleteButton.title = LF("swipe.delete_count_size", trashedAssets.count, formatBytes(totalBytes))
             confirmDeleteButton.isEnabled = true
         }
         
@@ -466,6 +599,9 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
         updateConfirmDeleteButton()
         
         currentIndex -= 1
+        if isSwipeLimitActive {
+            remainingFreeSwipes += 1
+        }
         setupCardStack()
         updateProgress()
         updateCategoryCounts()
@@ -478,11 +614,13 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
     
     @objc private func handleTrash() {
         guard let topCard = cardStack.last else { return }
+        guard checkSwipeAllowanceAndPromptIfNeeded() else { return }
         topCard.swipeLeftAction()
     }
     
     @objc private func handleKeep() {
         guard let topCard = cardStack.last else { return }
+        guard checkSwipeAllowanceAndPromptIfNeeded() else { return }
         topCard.swipeRightAction()
     }
     
@@ -493,11 +631,11 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
         if !PremiumManager.shared.canDeletePhotos(count: count) {
             let remaining = PremiumManager.shared.getRemainingFreeDeletes()
             let message = remaining > 0 
-                ? "Free users can only delete 30 photos per day. You have \(remaining) left today, but you are trying to delete \(count). Upgrade to Premium for unlimited deletions!"
-                : "Daily free deletion limit of 30 photos reached. Upgrade to Premium for unlimited deletions!"
+                ? LF("common.daily_delete_limit_remaining", remaining, count)
+                : L("common.daily_delete_limit_zero")
             
-            let alert = UIAlertController(title: "Daily Limit Reached", message: message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Upgrade to Premium", style: .default, handler: { [weak self] _ in
+            let alert = UIAlertController(title: L("common.daily_limit_reached"), message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: L("common.upgrade_premium"), style: .default, handler: { [weak self] _ in
                 if #available(iOS 15.0, *) {
                     let paywallVC = PaywallViewController()
                     paywallVC.source = "swipe_photos_limit"
@@ -505,27 +643,44 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
                     self?.present(paywallVC, animated: true)
                 }
             }))
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+            alert.addAction(UIAlertAction(title: L("common.cancel"), style: .cancel))
             present(alert, animated: true)
             return
         }
         
+        let assetsToDelete = Array(self.trashedAssets.values)
         PHPhotoLibrary.shared().performChanges({
-            PHAssetChangeRequest.deleteAssets(Array(self.trashedAssets.values) as NSFastEnumeration)
-        }) { success, error in
+            PHAssetChangeRequest.deleteAssets(assetsToDelete as NSFastEnumeration)
+        }) { [weak self] success, error in
             DispatchQueue.main.async {
-                if success {
-                    PremiumManager.shared.recordDeletions(count: count)
-                    let totalBytes = self.trashedAssets.values.compactMap { self.trashedAssetSizes[$0.localIdentifier] }.reduce(0, +)
-                    AnalyticsManager.shared.logSwipeDeleteConfirmed(count: count, freedBytes: totalBytes)
-                    let deletedIds = Set(self.trashedAssets.keys)
-                    PhotoScanManager.shared.removeAssets(withIds: deletedIds)
-                    
-                    self.trashedAssets.removeAll()
-                    self.navigationController?.popViewController(animated: true)
-                }
+                guard let self = self, success else { return }
+                PremiumManager.shared.recordDeletions(count: count)
+                let totalBytes = self.trashedAssets.values.compactMap { self.trashedAssetSizes[$0.localIdentifier] }.reduce(0, +)
+                AnalyticsManager.shared.logSwipeDeleteConfirmed(count: count, freedBytes: totalBytes)
+                let deletedIds = Set(self.trashedAssets.keys)
+                PhotoScanManager.shared.removeAssets(withIds: deletedIds)
+                
+                self.trashedAssets.removeAll()
+                self.updateConfirmDeleteButton()
+                self.loadPhotos(for: self.selectedCategory)
+                let successVC = CleanupSuccessViewController(
+                    kind: .swipe,
+                    itemCount: count,
+                    freedBytes: totalBytes,
+                    onDone: { [weak self] in
+                        guard let self = self else { return }
+                        PhotosInterstitialManager.shared.showAdOnBack(from: self) {
+                            self.navigationController?.popViewController(animated: true)
+                        }
+                    }
+                )
+                self.present(successVC, animated: true)
             }
         }
+    }
+    
+    func canSwipeCard(_ card: SwipeCardView) -> Bool {
+        return checkSwipeAllowanceAndPromptIfNeeded()
     }
     
     func cardDidSwipeLeft(_ card: SwipeCardView) {
@@ -553,6 +708,9 @@ class SwipePhotosViewController: UIViewController, UIGestureRecognizerDelegate, 
     
     private func moveToNextCard() {
         currentIndex += 1
+        if isSwipeLimitActive {
+            remainingFreeSwipes -= 1
+        }
         
         let generator = UIImpactFeedbackGenerator(style: .light)
         generator.prepare()

@@ -21,7 +21,7 @@ final class CompactNativeAdBannerView: NativeAdView {
     
     private let adBadgeLabel: UILabel = {
         let label = UILabel()
-        label.text = "AD"
+        label.text = L("common.ad_badge_caps")
         label.font = .systemFont(ofSize: 10, weight: .bold)
         label.textColor = .white
         label.backgroundColor = .systemOrange
@@ -141,7 +141,7 @@ final class CompactNativeAdBannerView: NativeAdView {
             iconImageView.isHidden = true
         }
         
-        let ctaTitle = nativeAd.callToAction ?? "Install"
+        let ctaTitle = nativeAd.callToAction ?? L("common.install")
         callToActionButton.setTitle(ctaTitle, for: .normal)
         callToActionButton.isHidden = nativeAd.callToAction == nil
         callToActionButton.sizeToFit()

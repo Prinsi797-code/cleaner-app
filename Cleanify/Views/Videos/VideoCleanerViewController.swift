@@ -19,9 +19,13 @@ class VideoCleanerViewController: UIViewController, CompressPromoBannerDelegate 
     private let totalSizeLabel = UILabel()
     
     private var categories: [VideoCategory] = []
+    private let nativeAdContainer = UIView()
+    private var nativeAdHeightConstraint: NSLayoutConstraint!
+    private var nativeAdHelper: SubNativeAdHelper?
     
     struct VideoCategory {
         let title: String
+        let analyticsName: String
         let icon: String
         let iconColor: UIColor
         let count: Int
@@ -38,6 +42,52 @@ class VideoCleanerViewController: UIViewController, CompressPromoBannerDelegate 
         super.viewDidLoad()
         setupUI()
         loadData()
+        setupNativeAd()
+        NotificationCenter.default.addObserver(self, selector: #selector(handlePremiumStatusChange), name: .premiumStatusChanged, object: nil)
+    }
+    
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+    
+    @objc private func handlePremiumStatusChange() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if PremiumManager.shared.isPremium {
+                self.nativeAdHelper?.collapse()
+                self.updateHeaderLayout(adHeight: 0)
+            }
+        }
+    }
+    
+    private func setupNativeAd() {
+        nativeAdHelper = SubNativeAdHelper(
+            containerView: nativeAdContainer,
+            viewController: self,
+            heightConstraint: nativeAdHeightConstraint,
+            toggleKey: "sub_native_show",
+            placementIdKey: "sub_native_id",
+            analyticsPlacement: "videos_home",
+            defaultCardHeight: 72,
+            compactMode: true,
+            useBannerView: true
+        )
+        nativeAdHelper?.onAdLoaded = { [weak self] _ in
+            self?.updateHeaderLayout(adHeight: 72)
+        }
+        nativeAdHelper?.onAdFailed = { [weak self] in
+            self?.updateHeaderLayout(adHeight: 0)
+        }
+        nativeAdHelper?.loadUsingCachedRemoteConfig(allowPreloaded: true)
+    }
+    
+    private func updateHeaderLayout(adHeight: CGFloat) {
+        let cardHeight: CGFloat = 110
+        let adSpacing: CGFloat = 16
+        let newHeight: CGFloat = adHeight > 0 ? (cardHeight + adSpacing + adHeight) : cardHeight
+        guard abs(headerWrapper.frame.height - newHeight) > 1 else { return }
+        headerWrapper.frame.size.height = newHeight
+        tableView.tableHeaderView = headerWrapper
     }
     
     override func viewWillAppear(_ animated: Bool) {
@@ -50,32 +100,19 @@ class VideoCleanerViewController: UIViewController, CompressPromoBannerDelegate 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         tableView.contentInset.bottom = 60
-        
-        if !AppState.hasShownRescanPopup {
-            AppState.hasShownRescanPopup = true
-            let alert = UIAlertController(title: "Notice", message: "If you have added new photos or videos, please run a new Scan from the Scan tab to refresh the data.", preferredStyle: .alert)
-            
-            alert.addAction(UIAlertAction(title: "Scan Now", style: .default, handler: { [weak self] _ in
-                self?.tabBarController?.selectedIndex = 0
-            }))
-            
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: nil))
-            
-            present(alert, animated: true)
-        }
     }
     
     private func setupUI() {
         view.backgroundColor = .systemGroupedBackground
         
         // Custom Header Labels
-        titleLabel.text = "Videos"
+        titleLabel.text = L("videos.title")
         titleLabel.font = UIFont.roundedFont(ofSize: 32, weight: .bold)
         titleLabel.textColor = .label
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(titleLabel)
         
-        subtitleLabel.text = "Find large files and purge old video clips."
+        subtitleLabel.text = L("videos.subtitle")
         subtitleLabel.font = UIFont.roundedFont(ofSize: 15, weight: .medium)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.numberOfLines = 0
@@ -86,12 +123,15 @@ class VideoCleanerViewController: UIViewController, CompressPromoBannerDelegate 
         tableView.delegate = self
         tableView.dataSource = self
         tableView.register(VideoCategoryCell.self, forCellReuseIdentifier: "CategoryCell")
+        if #available(iOS 15.0, *) {
+            tableView.sectionHeaderTopPadding = 0
+        }
         tableView.translatesAutoresizingMaskIntoConstraints = false
         tableView.showsVerticalScrollIndicator = false
         view.addSubview(tableView)
         
         // Stats card as header
-        headerWrapper.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 130)
+        headerWrapper.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 110)
         headerWrapper.backgroundColor = .clear
         
         headerCard.backgroundColor = .secondarySystemGroupedBackground
@@ -107,7 +147,7 @@ class VideoCleanerViewController: UIViewController, CompressPromoBannerDelegate 
         headerCard.addSubview(container)
         
         let headerTitle = UILabel()
-        headerTitle.text = "CLEANABLE CLIPS"
+        headerTitle.text = L("videos.header_title")
         headerTitle.font = .systemFont(ofSize: 11, weight: .bold)
         headerTitle.textColor = .secondaryLabel
         container.addArrangedSubview(headerTitle)
@@ -116,17 +156,26 @@ class VideoCleanerViewController: UIViewController, CompressPromoBannerDelegate 
         totalCountLabel.textColor = .systemOrange
         container.addArrangedSubview(totalCountLabel)
         
-        totalSizeLabel.text = "Review large files to clear up GBs"
+        totalSizeLabel.text = LF("videos.est_cleanable", "--")
         totalSizeLabel.font = .systemFont(ofSize: 13, weight: .medium)
         totalSizeLabel.textColor = .secondaryLabel
         container.addArrangedSubview(totalSizeLabel)
+        
+        nativeAdContainer.backgroundColor = .secondarySystemGroupedBackground
+        nativeAdContainer.layer.cornerRadius = 16
+        nativeAdContainer.clipsToBounds = true
+        nativeAdContainer.isHidden = true
+        nativeAdContainer.translatesAutoresizingMaskIntoConstraints = false
+        headerWrapper.addSubview(nativeAdContainer)
+        
+        nativeAdHeightConstraint = nativeAdContainer.heightAnchor.constraint(equalToConstant: 0)
         
         tableView.tableHeaderView = headerWrapper
         
         let promoBanner = CompressPromoBannerView()
         promoBanner.delegate = self
         
-        let footerContainer = UIView(frame: CGRect(x: 0, y: 0, width: view.bounds.width, height: 380))
+        let footerContainer = UIView(frame: CGRect(x: 0, y: 0, width: view.bounds.width, height: 300))
         promoBanner.translatesAutoresizingMaskIntoConstraints = false
         footerContainer.addSubview(promoBanner)
         
@@ -144,9 +193,14 @@ class VideoCleanerViewController: UIViewController, CompressPromoBannerDelegate 
             tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             
             headerCard.topAnchor.constraint(equalTo: headerWrapper.topAnchor, constant: 0),
-            headerCard.bottomAnchor.constraint(equalTo: headerWrapper.bottomAnchor, constant: -20),
+            headerCard.heightAnchor.constraint(equalToConstant: 110),
             headerCard.leadingAnchor.constraint(equalTo: headerWrapper.leadingAnchor, constant: 20),
             headerCard.trailingAnchor.constraint(equalTo: headerWrapper.trailingAnchor, constant: -20),
+            
+            nativeAdContainer.topAnchor.constraint(equalTo: headerCard.bottomAnchor, constant: 16),
+            nativeAdContainer.leadingAnchor.constraint(equalTo: headerWrapper.leadingAnchor, constant: 20),
+            nativeAdContainer.trailingAnchor.constraint(equalTo: headerWrapper.trailingAnchor, constant: -20),
+            nativeAdHeightConstraint,
             
             container.centerXAnchor.constraint(equalTo: headerCard.centerXAnchor),
             container.centerYAnchor.constraint(equalTo: headerCard.centerYAnchor)
@@ -168,9 +222,9 @@ class VideoCleanerViewController: UIViewController, CompressPromoBannerDelegate 
         let allCount = VideoScanManager.shared.allVideos.count
         
         categories = [
-            VideoCategory(title: "Large Videos (> 100MB)", icon: "arrow.down.left.video.fill", iconColor: .systemRed, count: largeCount, type: .large),
-            VideoCategory(title: "Old Videos (> 6 months)", icon: "calendar", iconColor: .systemBlue, count: oldCount, type: .old),
-            VideoCategory(title: "All Videos", icon: "video.fill", iconColor: .systemGray, count: allCount, type: .all)
+            VideoCategory(title: L("videos.cat_large"), analyticsName: "Large Videos (> 100MB)", icon: "arrow.down.left.video.fill", iconColor: .systemRed, count: largeCount, type: .large),
+            VideoCategory(title: L("videos.cat_old"), analyticsName: "Old Videos (> 6 months)", icon: "calendar", iconColor: .systemBlue, count: oldCount, type: .old),
+            VideoCategory(title: L("videos.cat_all"), analyticsName: "All Videos", icon: "video.fill", iconColor: .systemGray, count: allCount, type: .all)
         ]
         
         // Sum total size of cleanable items
@@ -184,8 +238,8 @@ class VideoCleanerViewController: UIViewController, CompressPromoBannerDelegate 
         formatter.countStyle = .file
         let sizeStr = formatter.string(fromByteCount: totalBytes)
         
-        totalCountLabel.text = "\(largeCount) Large Files"
-        totalSizeLabel.text = "Estimated cleanable size: \(sizeStr)"
+        totalCountLabel.text = LF("videos.large_files_count", largeCount)
+        totalSizeLabel.text = LF("videos.est_cleanable", sizeStr)
         
         tableView.reloadData()
     }
@@ -199,7 +253,7 @@ extension VideoCleanerViewController: UITableViewDelegate, UITableViewDataSource
     }
     
     func tableView(_ tableView: UITableView, heightForHeaderInSection section: Int) -> CGFloat {
-        return 32
+        return 16
     }
     
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -218,7 +272,7 @@ extension VideoCleanerViewController: UITableViewDelegate, UITableViewDataSource
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         let category = categories[indexPath.row]
-        AnalyticsManager.shared.logVideoCategorySelected(category: category.title, count: category.count)
+        AnalyticsManager.shared.logVideoCategorySelected(category: category.analyticsName, count: category.count)
         
         let gridVC = VideoGridViewController(categoryType: category.type, categoryTitle: category.title)
         gridVC.hidesBottomBarWhenPushed = true

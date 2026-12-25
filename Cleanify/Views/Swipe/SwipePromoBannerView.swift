@@ -48,14 +48,14 @@ class SwipePromoBannerView: UIView {
         
         // Text
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.text = "Swipe to Sort Photos"
+        titleLabel.text = L("scan.swipe_banner_title")
         titleLabel.font = UIFont.roundedFont(ofSize: 22, weight: .bold)
         titleLabel.textColor = .label
         titleLabel.textAlignment = .center
         containerView.addSubview(titleLabel)
         
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
-        subtitleLabel.text = "Left to remove or right to keep."
+        subtitleLabel.text = L("scan.swipe_banner_sub")
         subtitleLabel.font = UIFont.roundedFont(ofSize: 15, weight: .medium)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.textAlignment = .center
@@ -64,7 +64,7 @@ class SwipePromoBannerView: UIView {
         // Button
         tryNowButton.translatesAutoresizingMaskIntoConstraints = false
         tryNowButton.backgroundColor = .systemBlue
-        tryNowButton.setTitle(" Try Now", for: .normal)
+        tryNowButton.setTitle(L("common.try_now"), for: .normal)
         tryNowButton.setImage(UIImage(systemName: "hand.draw.fill"), for: .normal)
         tryNowButton.tintColor = .white
         tryNowButton.titleLabel?.font = UIFont.roundedFont(ofSize: 18, weight: .bold)

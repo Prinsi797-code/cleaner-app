@@ -125,7 +125,7 @@ class PaywallViewController: UIViewController {
         badgeContainer.addSubview(badgeIcon)
         
         let badgeLabel = UILabel()
-        badgeLabel.text = "PREMIUM"
+        badgeLabel.text = L("paywall.badge")
         badgeLabel.font = .systemFont(ofSize: 11, weight: .heavy)
         badgeLabel.textColor = .systemBlue
         badgeLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -150,12 +150,12 @@ class PaywallViewController: UIViewController {
         contentView.addSubview(headerTextStack)
         
         let titleLabelLine1 = UILabel()
-        titleLabelLine1.text = "Clean More."
+        titleLabelLine1.text = L("paywall.title_line1")
         titleLabelLine1.font = .systemFont(ofSize: 42, weight: .black)
         titleLabelLine1.textColor = .label
         
         let titleLabelLine2 = UILabel()
-        titleLabelLine2.text = "Free Space."
+        titleLabelLine2.text = L("paywall.title_line2")
         titleLabelLine2.font = .systemFont(ofSize: 42, weight: .black)
         titleLabelLine2.textColor = .systemBlue
         
@@ -163,7 +163,7 @@ class PaywallViewController: UIViewController {
         titlesStack.axis = .vertical
         titlesStack.spacing = -8
         
-        descriptionLabel.text = "Unlock premium features and keep your device clean, fast, and organized."
+        descriptionLabel.text = L("paywall.desc")
         descriptionLabel.font = .systemFont(ofSize: 16, weight: .regular)
         descriptionLabel.textColor = .secondaryLabel
         descriptionLabel.numberOfLines = 0
@@ -186,30 +186,30 @@ class PaywallViewController: UIViewController {
         
         // Create 3 Cards
         let weeklyCard = SubscriptionOptionCard(
-            period: "Weekly Plan",
-            subtext: "Stay consistent, every week",
-            accessBadgeText: "7 Days Access",
+            period: L("paywall.weekly_title"),
+            subtext: L("paywall.weekly_sub"),
+            accessBadgeText: L("paywall.weekly_badge"),
             price: "--",
-            breakdown: "-- / day",
+            breakdown: LF("paywall.per_day", "--"),
             saveText: nil,
             index: 0
         )
         let monthlyCard = SubscriptionOptionCard(
-            period: "Monthly Plan",
-            subtext: "Build a healthy habit",
-            accessBadgeText: "30 Days Access",
+            period: L("paywall.monthly_title"),
+            subtext: L("paywall.monthly_sub"),
+            accessBadgeText: L("paywall.monthly_badge"),
             price: "--",
-            breakdown: "-- / day",
+            breakdown: LF("paywall.per_day", "--"),
             saveText: nil,
             index: 1
         )
         let yearlyCard = SubscriptionOptionCard(
-            period: "Yearly Plan",
-            subtext: "Best value, stay fit all year",
-            accessBadgeText: "365 Days Access",
+            period: L("paywall.yearly_title"),
+            subtext: L("paywall.yearly_sub"),
+            accessBadgeText: L("paywall.yearly_badge"),
             price: "--",
-            breakdown: "-- / day",
-            saveText: "Save 77%",
+            breakdown: LF("paywall.per_day", "--"),
+            saveText: L("paywall.yearly_save"),
             index: 2
         )
         
@@ -228,9 +228,9 @@ class PaywallViewController: UIViewController {
         secureInfoStack.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(secureInfoStack)
         
-        let info1 = createSecureInfoItem(icon: "checkmark.shield", text: "Secure\nPayment")
-        let info2 = createSecureInfoItem(icon: "arrow.2.squarepath", text: "Cancel\nAnytime")
-        let info3 = createSecureInfoItem(icon: "person.3", text: "Trusted by\n100K+ Users")
+        let info1 = createSecureInfoItem(icon: "checkmark.shield", text: L("paywall.secure_payment"))
+        let info2 = createSecureInfoItem(icon: "arrow.2.squarepath", text: L("paywall.cancel_anytime"))
+        let info3 = createSecureInfoItem(icon: "person.3", text: L("paywall.trusted_users"))
         
         secureInfoStack.addArrangedSubview(info1)
         secureInfoStack.addArrangedSubview(info2)
@@ -261,7 +261,7 @@ class PaywallViewController: UIViewController {
         btnIcon.widthAnchor.constraint(equalToConstant: 18).isActive = true
         
         let btnTitle = UILabel()
-        btnTitle.text = "Subscribe Now"
+        btnTitle.text = L("paywall.subscribe_now")
         btnTitle.textColor = .white
         btnTitle.font = .systemFont(ofSize: 18, weight: .bold)
         
@@ -274,23 +274,23 @@ class PaywallViewController: UIViewController {
         ])
         
         // Footer links
-        restoreButton.setTitle("Restore Purchases", for: .normal)
+        restoreButton.setTitle(L("paywall.restore"), for: .normal)
         restoreButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
         restoreButton.setTitleColor(.systemBlue, for: .normal)
         restoreButton.translatesAutoresizingMaskIntoConstraints = false
         restoreButton.addTarget(self, action: #selector(didTapRestore), for: .touchUpInside)
         contentView.addSubview(restoreButton)
         
-        let footerText = "By continuing, you agree to our Terms of Service & Privacy Policy"
+        let footerText = L("paywall.footer")
         let attrString = NSMutableAttributedString(string: footerText)
         let orangeColor = UIColor.systemBlue
         
-        if let termRange = footerText.range(of: "Terms of Service") {
+        if let termRange = footerText.range(of: L("paywall.terms")) {
             let nsRange = NSRange(termRange, in: footerText)
             attrString.addAttribute(.foregroundColor, value: orangeColor, range: nsRange)
             attrString.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: nsRange)
         }
-        if let privRange = footerText.range(of: "Privacy Policy") {
+        if let privRange = footerText.range(of: L("paywall.privacy")) {
             let privNsRange = NSRange(privRange, in: footerText)
             attrString.addAttribute(.foregroundColor, value: orangeColor, range: privNsRange)
             attrString.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: privNsRange)
@@ -421,10 +421,10 @@ class PaywallViewController: UIViewController {
         
         // Remove old featuresTitleLabel constraints if any (it will be removed in setupConstraints)
         
-        let card1 = FeatureCard(iconName: "infinity", title: "Unlimited\nScans")
-        let card2 = FeatureCard(iconName: "sparkles", title: "Deep\nClean")
-        let card3 = FeatureCard(iconName: "photo.on.rectangle", title: "Duplicate\nRemover")
-        let card4 = FeatureCard(iconName: "nosign", title: "Ad Free\nExperience")
+        let card1 = FeatureCard(iconName: "infinity", title: L("paywall.feat_scans"))
+        let card2 = FeatureCard(iconName: "sparkles", title: L("paywall.feat_deep"))
+        let card3 = FeatureCard(iconName: "photo.on.rectangle", title: L("paywall.feat_dup"))
+        let card4 = FeatureCard(iconName: "nosign", title: L("paywall.feat_adfree"))
         
         hStack.addArrangedSubview(card1)
         hStack.addArrangedSubview(card2)
@@ -470,17 +470,17 @@ class PaywallViewController: UIViewController {
                         if product.id.contains("weekly") {
                             let daily = (product.price as NSDecimalNumber).dividing(by: 7)
                             if let formattedDaily = formatter.string(from: daily) {
-                                card.breakdownLabel.text = "\(formattedDaily) / day"
+                                card.breakdownLabel.text = LF("paywall.per_day", formattedDaily)
                             }
                         } else if product.id.contains("monthly") {
                             let daily = (product.price as NSDecimalNumber).dividing(by: 30)
                             if let formattedDaily = formatter.string(from: daily) {
-                                card.breakdownLabel.text = "\(formattedDaily) / day"
+                                card.breakdownLabel.text = LF("paywall.per_day", formattedDaily)
                             }
                         } else if product.id.contains("yearly") {
                             let daily = (product.price as NSDecimalNumber).dividing(by: 365)
                             if let formattedDaily = formatter.string(from: daily) {
-                                card.breakdownLabel.text = "\(formattedDaily) / day"
+                                card.breakdownLabel.text = LF("paywall.per_day", formattedDaily)
                             }
                         }
                     }
@@ -511,7 +511,7 @@ class PaywallViewController: UIViewController {
     
     @objc private func didTapSubscribe() {
         guard selectedIndex < products.count else {
-            showErrorAlert(message: "Unable to connect to the App Store. Please check your internet connection and try again.")
+            showErrorAlert(message: L("paywall.err_store"))
             return
         }
         
@@ -534,7 +534,7 @@ class PaywallViewController: UIViewController {
                     self.showSuccessAlert()
                 } else {
                     AnalyticsManager.shared.logPurchaseFailed(productId: product.id, errorMessage: "Purchase could not be completed.")
-                    self.showErrorAlert(message: "Purchase could not be completed.")
+                    self.showErrorAlert(message: L("paywall.err_purchase"))
                 }
             }
         }
@@ -543,16 +543,16 @@ class PaywallViewController: UIViewController {
 
     
     private func showSuccessAlert() {
-        let alert = UIAlertController(title: "Premium Activated", message: "Thank you for upgrading! You now have unlimited access with no ads.", preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default, handler: { [weak self] _ in
+        let alert = UIAlertController(title: L("paywall.activated_title"), message: L("paywall.activated_msg"), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("common.ok"), style: .default, handler: { [weak self] _ in
             self?.dismiss(animated: true)
         }))
         present(alert, animated: true)
     }
     
     private func showErrorAlert(message: String) {
-        let alert = UIAlertController(title: "Purchase Failed", message: message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        let alert = UIAlertController(title: L("paywall.failed_title"), message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L("common.ok"), style: .default))
         present(alert, animated: true)
     }
     
@@ -565,14 +565,14 @@ class PaywallViewController: UIViewController {
                 self.loadingSpinner.stopAnimating()
                 if success {
                     AnalyticsManager.shared.logRestoreSuccess(productId: "restored_active")
-                    let alert = UIAlertController(title: "Restored", message: "Your premium membership was successfully restored.", preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "OK", style: .default, handler: { [weak self] _ in
+                    let alert = UIAlertController(title: L("settings.restored_title"), message: L("settings.restored_msg"), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: L("common.ok"), style: .default, handler: { [weak self] _ in
                         self?.dismiss(animated: true)
                     }))
                     self.present(alert, animated: true)
                 } else {
-                    let alert = UIAlertController(title: "Restore Failed", message: "No active premium subscriptions found to restore.", preferredStyle: .alert)
-                    alert.addAction(UIAlertAction(title: "OK", style: .default))
+                    let alert = UIAlertController(title: L("settings.restore_fail_title"), message: L("settings.restore_fail_msg"), preferredStyle: .alert)
+                    alert.addAction(UIAlertAction(title: L("common.ok"), style: .default))
                     self.present(alert, animated: true)
                 }
             }
@@ -581,16 +581,16 @@ class PaywallViewController: UIViewController {
     
     @objc private func didTapFooterText(_ gesture: UITapGestureRecognizer) {
         let text = footerTextLabel.text ?? ""
-        let termsRange = (text as NSString).range(of: "Terms of Use")
-        let privacyRange = (text as NSString).range(of: "Privacy Policy")
-        
-        let location = gesture.location(in: footerTextLabel)
+        let termsText = L("paywall.terms")
+        let privacyText = L("paywall.privacy")
+        let termsRange = (text as NSString).range(of: termsText)
+        let privacyRange = (text as NSString).range(of: privacyText)
         
         // Simple bounding check or just present privacy policy by default (standard practice for safety)
         if gesture.didTapAttributedTextInLabel(label: footerTextLabel, inRange: termsRange) {
-            showWebLink(title: "Terms of Use", urlString: "https://cleanify.app/terms")
+            showWebLink(title: termsText, urlString: "https://cleanify.app/terms")
         } else if gesture.didTapAttributedTextInLabel(label: footerTextLabel, inRange: privacyRange) {
-            showWebLink(title: "Privacy Policy", urlString: "https://cleanifyai.blogspot.com/")
+            showWebLink(title: L("settings.item_privacy_policy"), urlString: "https://cleanifyai.blogspot.com/")
         }
     }
     

@@ -4,6 +4,8 @@
 //
 
 import UIKit
+import AppTrackingTransparency
+import AdSupport
 import GoogleMobileAds
 import UserMessagingPlatform
 
@@ -17,6 +19,7 @@ final class GoogleMobileAdsConsentManager: NSObject {
     static let shared = GoogleMobileAdsConsentManager()
 
     private var isMobileAdsStartCalled = false
+    private(set) var isConsentFormPresented = false
 
     var canRequestAds: Bool {
         ConsentInformation.shared.canRequestAds
@@ -66,9 +69,12 @@ final class GoogleMobileAdsConsentManager: NSObject {
             print("ℹ️ [UMP] Consent info updated -> consentStatus=\(Self.describe(info.consentStatus)), formStatus=\(Self.describe(info.formStatus)), canRequestAds=\(info.canRequestAds), privacyOptionsRequired=\(Self.describe(info.privacyOptionsRequirementStatus))")
 
             Task { @MainActor in
+                self.isConsentFormPresented = true
+                defer { self.isConsentFormPresented = false }
                 do {
                     try await ConsentForm.loadAndPresentIfRequired(from: viewController)
                     print("✅ [UMP] Consent form flow finished -> canRequestAds=\(ConsentInformation.shared.canRequestAds), privacyOptionsRequired=\(ConsentInformation.shared.privacyOptionsRequirementStatus == .required)")
+                    await self.requestTrackingAuthorizationIfNeeded()
                     NotificationCenter.default.post(name: .consentStatusChanged, object: nil)
                     consentGatheringComplete(nil)
                 } catch {
@@ -82,6 +88,8 @@ final class GoogleMobileAdsConsentManager: NSObject {
 
     /// Presents the privacy options form so users can modify their consent preferences at any time.
     func presentPrivacyOptionsForm(from viewController: UIViewController? = nil) async throws {
+        isConsentFormPresented = true
+        defer { isConsentFormPresented = false }
         try await ConsentForm.presentPrivacyOptionsForm(from: viewController)
         NotificationCenter.default.post(name: .consentStatusChanged, object: nil)
         if canRequestAds {
@@ -96,6 +104,30 @@ final class GoogleMobileAdsConsentManager: NSObject {
         MobileAds.shared.start(completionHandler: nil)
         AdManager.shared.initializeSDK()
         AppOpenAdManager.shared.fetchAndLoadAd()
+    }
+
+    /// Requests App Tracking Transparency authorization if consent allows requesting ads and
+    /// UMP did not already present an IDFA/ATT prompt during the consent form flow.
+    private func requestTrackingAuthorizationIfNeeded() async {
+        guard canRequestAds else { return }
+        guard UIApplication.shared.applicationState == .active else { return }
+        guard ATTrackingManager.trackingAuthorizationStatus == .notDetermined else {
+            print("ℹ️ [ATT] Tracking status already determined -> status=\(Self.describe(ATTrackingManager.trackingAuthorizationStatus))")
+            return
+        }
+
+        let status = await ATTrackingManager.requestTrackingAuthorization()
+        print("ℹ️ [ATT] Tracking authorization finished -> status=\(Self.describe(status))")
+    }
+
+    private static func describe(_ status: ATTrackingManager.AuthorizationStatus) -> String {
+        switch status {
+        case .notDetermined: return "notDetermined(0)"
+        case .restricted: return "restricted(1)"
+        case .denied: return "denied(2)"
+        case .authorized: return "authorized(3)"
+        @unknown default: return "unknown(\(status.rawValue))"
+        }
     }
 
     private static func describe(_ status: ConsentStatus) -> String {

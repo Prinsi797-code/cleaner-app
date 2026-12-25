@@ -7,6 +7,8 @@
 
 import UIKit
 import Photos
+import FirebaseRemoteConfig
+import GoogleMobileAds
 
 class VideoGridViewController: UIViewController {
     
@@ -19,6 +21,8 @@ class VideoGridViewController: UIViewController {
     
     private var assets: [PHAsset] = []
     private var selectedAssets = Set<PHAsset>()
+    private var cachedNativeAds: [IndexPath: NativeAd] = [:]
+    private var failedAdIndexPaths = Set<IndexPath>()
     
     init(categoryType: VideoCleanerViewController.VideoCategory.CategoryType, categoryTitle: String) {
         self.categoryType = categoryType
@@ -34,8 +38,18 @@ class VideoGridViewController: UIViewController {
         super.viewDidLoad()
         setupUI()
         loadAssets()
+        refreshRemoteConfigOnce()
         
         NotificationCenter.default.addObserver(self, selector: #selector(handlePremiumStatusChange), name: .premiumStatusChanged, object: nil)
+    }
+    
+    private func refreshRemoteConfigOnce() {
+        guard !AdManager.shared.hasFetchedRemoteConfig else { return }
+        AdManager.shared.fetchRemoteConfig { [weak self] in
+            DispatchQueue.main.async {
+                self?.collectionView.reloadData()
+            }
+        }
     }
     
     deinit {
@@ -87,7 +101,7 @@ class VideoGridViewController: UIViewController {
         view.addSubview(bottomBar)
         
         deleteButton.backgroundColor = .systemRed
-        deleteButton.setTitle("Delete Selected (0)", for: .normal)
+        deleteButton.setTitle(LF("photos.delete_selected_count", 0), for: .normal)
         deleteButton.setTitleColor(.white, for: .normal)
         deleteButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .bold)
         deleteButton.layer.cornerRadius = 14
@@ -124,8 +138,8 @@ class VideoGridViewController: UIViewController {
     
     private let emptyStateView = EmptyStateView(
         iconName: "video.circle.fill",
-        title: "No Videos Found",
-        subtitle: "There are no videos in this category.",
+        title: L("videos.empty_default_title"),
+        subtitle: L("videos.empty_default_sub"),
         iconColor: .systemOrange
     )
     
@@ -135,26 +149,44 @@ class VideoGridViewController: UIViewController {
         switch categoryType {
         case .large:
             assets = VideoScanManager.shared.largeVideos
-            emptyStateView.configure(iconName: "externaldrive.fill.badge.checkmark", title: "No Large Videos", subtitle: "No videos over 100MB found in your library.", iconColor: .systemOrange)
+            emptyStateView.configure(iconName: "externaldrive.fill.badge.checkmark", title: L("videos.empty_large_title"), subtitle: L("videos.empty_large_sub"), iconColor: .systemOrange)
         case .old:
             assets = VideoScanManager.shared.oldVideos
-            emptyStateView.configure(iconName: "clock.badge.checkmark.fill", title: "No Old Videos", subtitle: "No videos older than 1 year found in your library.", iconColor: .systemBlue)
+            emptyStateView.configure(iconName: "clock.badge.checkmark.fill", title: L("videos.empty_old_title"), subtitle: L("videos.empty_old_sub"), iconColor: .systemBlue)
         case .all:
             assets = VideoScanManager.shared.allVideos
-            emptyStateView.configure(iconName: "video.badge.checkmark", title: "No Videos", subtitle: "No videos found in your photo library.", iconColor: .systemGreen)
+            emptyStateView.configure(iconName: "video.badge.checkmark", title: L("videos.empty_all_title"), subtitle: L("videos.empty_all_sub"), iconColor: .systemGreen)
         }
         
         emptyStateView.isHidden = !assets.isEmpty
         bottomBar.isHidden = assets.isEmpty
         
+        cachedNativeAds.removeAll()
+        failedAdIndexPaths.removeAll()
         collectionView.reloadData()
         updateDeleteButtonTitle()
     }
     
     private func updateDeleteButtonTitle() {
-        deleteButton.setTitle("Delete Selected (\(selectedAssets.count))", for: .normal)
-        deleteButton.isEnabled = !selectedAssets.isEmpty
-        deleteButton.alpha = selectedAssets.isEmpty ? 0.5 : 1.0
+        let count = selectedAssets.count
+        if count > 0 {
+            let totalBytes = selectedAssets.reduce(Int64(0)) { sum, asset in
+                sum + (VideoScanManager.shared.videoSizes[asset.localIdentifier] ?? 0)
+            }
+            if totalBytes > 0 {
+                let formatter = ByteCountFormatter()
+                formatter.allowedUnits = [.useMB, .useGB, .useKB]
+                formatter.countStyle = .file
+                let sizeStr = formatter.string(fromByteCount: totalBytes)
+                deleteButton.setTitle(LF("photos.delete_selected_size", count, sizeStr), for: .normal)
+            } else {
+                deleteButton.setTitle(LF("photos.delete_selected_count", count), for: .normal)
+            }
+        } else {
+            deleteButton.setTitle(LF("photos.delete_selected_count", 0), for: .normal)
+        }
+        deleteButton.isEnabled = count > 0
+        deleteButton.alpha = count > 0 ? 1.0 : 0.5
     }
     
     @objc private func handleBack() {
@@ -167,6 +199,10 @@ class VideoGridViewController: UIViewController {
         guard !selectedAssets.isEmpty else { return }
         
         let assetsArray = Array(selectedAssets)
+        let freedBytes: Int64 = assetsArray.reduce(0) { sum, asset in
+            sum + (VideoScanManager.shared.videoSizes[asset.localIdentifier] ?? 0)
+        }
+        
         PHPhotoLibrary.shared().performChanges {
             PHAssetChangeRequest.deleteAssets(assetsArray as NSArray)
         } completionHandler: { [weak self] success, error in
@@ -178,6 +214,22 @@ class VideoGridViewController: UIViewController {
                     }
                     self?.removeDeletedAssets(assetsArray)
                     self?.loadAssets()
+                    if let self = self {
+                        let successVC = CleanupSuccessViewController(
+                            kind: .videos,
+                            itemCount: assetsArray.count,
+                            freedBytes: freedBytes,
+                            onDone: { [weak self] in
+                                guard let self = self else { return }
+                                VideosInterstitialManager.shared.showAdIfAvailable(
+                                    from: self,
+                                    placement: "videos_delete",
+                                    cooldownSeconds: 20.0
+                                ) {}
+                            }
+                        )
+                        self.present(successVC, animated: true)
+                    }
                 } else if let error = error {
                     print("Error deleting assets: \(error)")
                 }
@@ -203,13 +255,18 @@ class VideoGridViewController: UIViewController {
 extension VideoGridViewController: UICollectionViewDelegate, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
     
     private var isNativeAdEnabled: Bool {
-        return !PremiumManager.shared.isPremium && GoogleMobileAdsConsentManager.shared.canRequestAds
+        if PremiumManager.shared.isPremium || !GoogleMobileAdsConsentManager.shared.canRequestAds { return false }
+        let remoteConfig = RemoteConfig.remoteConfig()
+        let show = remoteConfig.configValue(forKey: "sub_native_show").boolValue
+        let adID = (remoteConfig.configValue(forKey: "sub_native_id").stringValue ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return show && !adID.isEmpty && adID != "(empty string)" && (adID.contains("ca-app-pub-") || adID.contains("/"))
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         let assetsCount = assets.count
         if isNativeAdEnabled && assetsCount > 0 {
-            return assetsCount + (assetsCount / 9) + 1
+            return assetsCount + ((assetsCount - 1) / 9) + 1
         }
         return assetsCount
     }
@@ -219,10 +276,25 @@ extension VideoGridViewController: UICollectionViewDelegate, UICollectionViewDat
             guard let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "AdCell", for: indexPath) as? VideoNativeAdCollectionViewCell else {
                 return UICollectionViewCell()
             }
-            cell.configure(viewController: self)
-            cell.onAdLoaded = { [weak self] in
-                // Handled in cell
-            }
+            cell.configure(
+                viewController: self,
+                indexPath: indexPath,
+                cachedAd: cachedNativeAds[indexPath],
+                analyticsPlacement: "videos_grid",
+                onAdLoaded: { [weak self] loadedAd in
+                    guard let self = self else { return }
+                    self.cachedNativeAds[indexPath] = loadedAd
+                    if self.failedAdIndexPaths.remove(indexPath) != nil {
+                        self.collectionView.performBatchUpdates(nil, completion: nil)
+                    }
+                },
+                onAdFailed: { [weak self] in
+                    guard let self = self else { return }
+                    if self.failedAdIndexPaths.insert(indexPath).inserted {
+                        self.collectionView.performBatchUpdates(nil, completion: nil)
+                    }
+                }
+            )
             return cell
         }
         
@@ -258,7 +330,9 @@ extension VideoGridViewController: UICollectionViewDelegate, UICollectionViewDat
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
         if isNativeAdEnabled && (indexPath.item == 0 || indexPath.item % 10 == 0) {
             let width = collectionView.bounds.width - 16
-            return CGSize(width: width, height: 120) // Adjust height as necessary for Native Ad
+            return failedAdIndexPaths.contains(indexPath)
+                ? CGSize(width: width, height: 0.1)
+                : CGSize(width: width, height: 188)
         }
         let columns: CGFloat = 3
         let width = floor((collectionView.bounds.width - (columns - 1) * 2) / columns)
@@ -396,54 +470,4 @@ class VideoGridCell: UICollectionViewCell {
 }
 
 // MARK: - VideoNativeAdCollectionViewCell
-class VideoNativeAdCollectionViewCell: UICollectionViewCell {
-    let containerView = UIView()
-    private var nativeAdHelper: VideosNativeAdHelper?
-    
-    var onAdLoaded: (() -> Void)?
-    
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        setupUI()
-    }
-    
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        setupUI()
-    }
-    
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        nativeAdHelper = nil
-        onAdLoaded = nil
-        // Do not remove subviews here. Let the new AdHelper overwrite them once the ad loads, 
-        // to prevent the cell from blinking blank while scrolling.
-    }
-    
-    private func setupUI() {
-        contentView.backgroundColor = .clear
-        containerView.backgroundColor = .clear
-        containerView.layer.cornerRadius = 12
-        containerView.clipsToBounds = true
-        containerView.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(containerView)
-        
-        NSLayoutConstraint.activate([
-            containerView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
-            containerView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8),
-            containerView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
-            containerView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4)
-        ])
-    }
-    
-    func configure(viewController: UIViewController) {
-        if nativeAdHelper == nil {
-            nativeAdHelper = VideosNativeAdHelper(containerView: containerView, viewController: viewController)
-            nativeAdHelper?.onAdLoaded = { [weak self] in
-                self?.containerView.backgroundColor = .secondarySystemGroupedBackground
-                self?.onAdLoaded?()
-            }
-            nativeAdHelper?.fetchRemoteConfigAndLoadNativeAd()
-        }
-    }
-}
+typealias VideoNativeAdCollectionViewCell = NativeAdGridCollectionViewCell

@@ -182,7 +182,7 @@ class PhotoScanManager {
             guard let self = self else { return }
             
             // 1. Fetch all images
-            progressHandler("Scanning photo database...", 0.1)
+            progressHandler(L("scan_prog.photos_db"), 0.1)
             let fetchOptions = PHFetchOptions()
             fetchOptions.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
             let allAssetsResult = PHAsset.fetchAssets(with: .image, options: fetchOptions)
@@ -222,7 +222,7 @@ class PhotoScanManager {
             self.burstPhotos = tempBurstPhotos
             
             // 1.5 Scan for Blurry Photos — concurrent for speed
-            progressHandler("Scanning for blurry photos...", 0.2)
+            progressHandler(L("scan_prog.photos_blurry"), 0.2)
             
             // Filter out screenshots first to avoid unnecessary work
             let photosToCheck = tempPhotos.filter { !$0.mediaSubtypes.contains(.photoScreenshot) }
@@ -246,7 +246,7 @@ class PhotoScanManager {
                     blurProgressLock.unlock()
                     if done % 50 == 0 {
                         let ratio = Double(done) / Double(totalBlurCount)
-                        progressHandler("Checking blur (\(Int(ratio * 100))%)...", 0.2 + (ratio * 0.2))
+                        progressHandler(LF("scan_prog.photos_blur_pct", Int(ratio * 100)), 0.2 + (ratio * 0.2))
                     }
                 }
             }
@@ -259,12 +259,12 @@ class PhotoScanManager {
             self.blurryPhotos = tempBlurry
             
             // 2. Find Duplicates
-            progressHandler("Analyzing duplicates...", 0.4)
+            progressHandler(L("scan_prog.photos_dup"), 0.4)
             
             // 2. Perform Vision FeaturePrint scans for similarity
             self.scanForDuplicatesAndSimilars(assets: tempPhotos, progressHandler: progressHandler)
             
-            progressHandler("Finalizing metrics...", 0.95)
+            progressHandler(L("scan_prog.photos_fin"), 0.95)
             let duplicateCount = self.duplicateGroups.reduce(0) { $0 + $1.assets.count }
             let similarCount = self.similarGroups.reduce(0) { $0 + $1.assets.count }
             let screenshotCount = self.screenshots.count
@@ -317,7 +317,7 @@ class PhotoScanManager {
         
         // Pre-compute all FeaturePrints concurrently for groups with 2+ photos
         // This is the biggest speedup — Vision ML runs on all CPU cores in parallel
-        progressHandler("Generating image fingerprints...", 0.4)
+        progressHandler(L("scan_prog.photos_fp"), 0.4)
         
         let groupsToProcess = timeGroups.filter { $0.count >= 2 }
         let allAssetsToFingerprint = groupsToProcess.flatMap { $0 }
@@ -359,13 +359,13 @@ class PhotoScanManager {
                 printLock.unlock()
                 if done % 30 == 0 {
                     let ratio = Double(done) / Double(totalFP)
-                    progressHandler("Generating fingerprints (\(Int(ratio * 100))%)...", 0.4 + (ratio * 0.3))
+                    progressHandler(LF("scan_prog.photos_fp_pct", Int(ratio * 100)), 0.4 + (ratio * 0.3))
                 }
             }
         }
         
         // Now compare within each group — sequential (fast since prints are cached)
-        progressHandler("Comparing photos...", 0.7)
+        progressHandler(L("scan_prog.photos_cmp"), 0.7)
         let totalGroupCount = groupsToProcess.count
         
         for (gIndex, group) in groupsToProcess.enumerated() {
@@ -373,7 +373,7 @@ class PhotoScanManager {
             if gIndex % 5 == 0 {
                 let ratio = Double(gIndex) / Double(totalGroupCount)
                 let pct = 0.7 + (ratio * 0.2)
-                progressHandler("Analyzing similarities (\(Int(ratio * 100))%)...", pct)
+                progressHandler(LF("scan_prog.photos_sim_pct", Int(ratio * 100)), pct)
             }
             
             var matchedAssetIds = Set<String>()

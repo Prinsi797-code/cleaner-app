@@ -17,7 +17,7 @@ class VideoCompressionManager {
         PHImageManager.default().requestExportSession(forVideo: asset, options: options, exportPreset: AVAssetExportPreset1280x720) { session, info in
             guard let session = session else {
                 DispatchQueue.main.async {
-                    completion(.failure(NSError(domain: "VideoCompression", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not create export session."])))
+                    completion(.failure(NSError(domain: "VideoCompression", code: 1, userInfo: [NSLocalizedDescriptionKey: L("videos.comp_err_session")])))
                 }
                 return
             }
@@ -51,13 +51,13 @@ class VideoCompressionManager {
                     case .completed:
                         self.saveToLibraryAndDeleteOriginal(outputURL: outputURL, originalAsset: asset, completion: completion)
                     case .failed:
-                        let error = session.error ?? NSError(domain: "VideoCompression", code: 2, userInfo: [NSLocalizedDescriptionKey: "Export failed."])
+                        let error = session.error ?? NSError(domain: "VideoCompression", code: 2, userInfo: [NSLocalizedDescriptionKey: L("videos.comp_err_failed")])
                         completion(.failure(error))
                     case .cancelled:
-                        let error = NSError(domain: "VideoCompression", code: 3, userInfo: [NSLocalizedDescriptionKey: "Export cancelled."])
+                        let error = NSError(domain: "VideoCompression", code: 3, userInfo: [NSLocalizedDescriptionKey: L("videos.comp_err_cancelled")])
                         completion(.failure(error))
                     default:
-                        let error = NSError(domain: "VideoCompression", code: 4, userInfo: [NSLocalizedDescriptionKey: "Export unknown error."])
+                        let error = NSError(domain: "VideoCompression", code: 4, userInfo: [NSLocalizedDescriptionKey: L("videos.comp_err_unknown")])
                         completion(.failure(error))
                     }
                 }
@@ -103,7 +103,7 @@ class VideoCompressionManager {
                     // Fetch the newly created asset
                     let fetchResult = PHAsset.fetchAssets(withLocalIdentifiers: [localId], options: nil)
                     guard let newAsset = fetchResult.firstObject else {
-                        completion(.failure(NSError(domain: "VideoCompression", code: 5, userInfo: [NSLocalizedDescriptionKey: "Saved successfully but could not fetch new asset."])))
+                        completion(.failure(NSError(domain: "VideoCompression", code: 5, userInfo: [NSLocalizedDescriptionKey: L("videos.comp_err_fetch")])))
                         return
                     }
                     
@@ -112,7 +112,7 @@ class VideoCompressionManager {
                     
                     completion(.success((newAsset, false))) // Deletion is now handled by the caller
                 } else {
-                    let err = saveError ?? NSError(domain: "VideoCompression", code: 6, userInfo: [NSLocalizedDescriptionKey: "Failed to save compressed video."])
+                    let err = saveError ?? NSError(domain: "VideoCompression", code: 6, userInfo: [NSLocalizedDescriptionKey: L("videos.comp_err_save")])
                     completion(.failure(err))
                 }
             }

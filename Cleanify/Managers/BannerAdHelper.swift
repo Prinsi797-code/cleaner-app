@@ -296,7 +296,7 @@ class BannerAdHelper: NSObject, BannerViewDelegate, NativeAdLoaderDelegate {
         
         // Badge "Ad"
         let badgeLabel = UILabel()
-        badgeLabel.text = "Ad"
+        badgeLabel.text = L("common.ad_badge")
         badgeLabel.font = .systemFont(ofSize: 9, weight: .bold)
         badgeLabel.textColor = .white
         badgeLabel.backgroundColor = .systemOrange
@@ -318,7 +318,7 @@ class BannerAdHelper: NSObject, BannerViewDelegate, NativeAdLoaderDelegate {
         
         // CTA Button
         let ctaButton = UIButton(type: .system)
-        let ctaTitle = nativeAd.callToAction ?? "Install"
+        let ctaTitle = nativeAd.callToAction ?? L("common.install")
         ctaButton.setTitle(ctaTitle, for: .normal)
         ctaButton.setTitleColor(.white, for: .normal)
         ctaButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)

@@ -14,7 +14,7 @@ class Onboarding3VC: UIViewController {
     private let illustrationView = UIImageView()
     
     private var deviceName: String {
-        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        return LocalizationManager.shared.localizedDeviceName()
     }
     
     // Highlight Section
@@ -42,13 +42,7 @@ class Onboarding3VC: UIViewController {
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        animateIn()
         AnalyticsManager.shared.logOnboardingStepViewed(step: 3, title: "Organize Photos & Free Up Space")
-    }
-    
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        prepareForAnimation()
     }
     
     private func setupUI() {
@@ -60,7 +54,7 @@ class Onboarding3VC: UIViewController {
         scrollView.addSubview(contentView)
         
         // Title
-        titleLabel.text = "100% Safe & Secure"
+        titleLabel.text = L("onboarding.3.title")
         titleLabel.textColor = .label
         titleLabel.font = UIFont.roundedFont(ofSize: 32, weight: .bold)
         titleLabel.textAlignment = .center
@@ -71,7 +65,7 @@ class Onboarding3VC: UIViewController {
         contentView.addSubview(titleLabel)
         
         // Subtitle
-        subtitleLabel.text = "All cleaning happens directly on your \(deviceName). We never upload your personal data."
+        subtitleLabel.text = LF("onboarding.3.subtitle", deviceName)
         subtitleLabel.textColor = .secondaryLabel
         subtitleLabel.font = UIFont.roundedFont(ofSize: 16, weight: .medium)
         subtitleLabel.textAlignment = .center
@@ -100,14 +94,14 @@ class Onboarding3VC: UIViewController {
         highlightContainer.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(highlightContainer)
         
-        highlightTitleLabel.text = "Privacy First"
+        highlightTitleLabel.text = L("onboarding.3.highlight_title")
         highlightTitleLabel.textColor = .label
         highlightTitleLabel.font = UIFont.roundedFont(ofSize: 17, weight: .bold)
         highlightTitleLabel.textAlignment = .center
         highlightTitleLabel.translatesAutoresizingMaskIntoConstraints = false
         highlightContainer.addSubview(highlightTitleLabel)
         
-        highlightDescLabel.text = "Everything is processed locally. We have absolutely zero access to your photos."
+        highlightDescLabel.text = L("onboarding.3.highlight_desc")
         highlightDescLabel.textColor = .secondaryLabel
         highlightDescLabel.font = UIFont.roundedFont(ofSize: 14, weight: .medium)
         highlightDescLabel.textAlignment = .center
@@ -117,7 +111,7 @@ class Onboarding3VC: UIViewController {
         
         // Action Button
         nextButton.backgroundColor = .label
-        nextButton.setTitle("Continue ", for: .normal)
+        nextButton.setTitle(L("common.continue_arrow"), for: .normal)
         nextButton.setImage(UIImage(systemName: "arrow.right"), for: .normal)
         nextButton.semanticContentAttribute = .forceRightToLeft
         nextButton.setTitleColor(.systemBackground, for: .normal)
@@ -133,17 +127,17 @@ class Onboarding3VC: UIViewController {
         
         nextButton.translatesAutoresizingMaskIntoConstraints = false
         nextButton.addTarget(self, action: #selector(didTapNext), for: .touchUpInside)
-        contentView.addSubview(nextButton)
+        view.addSubview(nextButton)
         
         // Banner Ad Container
-        bannerContainerView.translatesAutoresizingMaskIntoConstraints = false
-        bannerContainerView.backgroundColor = .clear
-        bannerContainerView.isHidden = true
+        OnboardingTransitionHelper.styleBannerContainer(bannerContainerView)
         view.addSubview(bannerContainerView)
     }
     
     private func setupConstraints() {
         bannerHeightConstraint = bannerContainerView.heightAnchor.constraint(equalToConstant: 0)
+        let aboveBannerConstraint = nextButton.bottomAnchor.constraint(equalTo: bannerContainerView.topAnchor, constant: -10)
+        aboveBannerConstraint.priority = .defaultHigh
         
         NSLayoutConstraint.activate([
             bannerContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
@@ -151,10 +145,16 @@ class Onboarding3VC: UIViewController {
             bannerContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             bannerHeightConstraint,
             
-            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            nextButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+            nextButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+            nextButton.heightAnchor.constraint(equalToConstant: 56),
+            nextButton.bottomAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
+            aboveBannerConstraint,
+            
+            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bannerContainerView.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: nextButton.topAnchor, constant: -12),
             
             contentView.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
             contentView.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
@@ -162,88 +162,43 @@ class Onboarding3VC: UIViewController {
             contentView.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
             contentView.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor),
             
-            titleLabel.topAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.topAnchor, constant: 20),
+            titleLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
             
-            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 12),
+            subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 10),
             subtitleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 32),
             subtitleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -32),
             
-            illustrationShadowContainer.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 40),
+            illustrationShadowContainer.topAnchor.constraint(equalTo: subtitleLabel.bottomAnchor, constant: 24),
             illustrationShadowContainer.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
-            illustrationShadowContainer.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.8),
-            illustrationShadowContainer.heightAnchor.constraint(equalTo: illustrationShadowContainer.widthAnchor, multiplier: 1.2),
+            illustrationShadowContainer.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.35),
+            illustrationShadowContainer.widthAnchor.constraint(equalTo: illustrationShadowContainer.heightAnchor, multiplier: 0.85),
             
             illustrationView.topAnchor.constraint(equalTo: illustrationShadowContainer.topAnchor),
             illustrationView.leadingAnchor.constraint(equalTo: illustrationShadowContainer.leadingAnchor),
             illustrationView.trailingAnchor.constraint(equalTo: illustrationShadowContainer.trailingAnchor),
             illustrationView.bottomAnchor.constraint(equalTo: illustrationShadowContainer.bottomAnchor),
             
-            highlightContainer.topAnchor.constraint(equalTo: illustrationShadowContainer.bottomAnchor, constant: 32),
+            highlightContainer.topAnchor.constraint(equalTo: illustrationShadowContainer.bottomAnchor, constant: 22),
             highlightContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
             highlightContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
+            highlightContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -16),
             
-            highlightTitleLabel.topAnchor.constraint(equalTo: highlightContainer.topAnchor, constant: 12),
+            highlightTitleLabel.topAnchor.constraint(equalTo: highlightContainer.topAnchor, constant: 8),
             highlightTitleLabel.leadingAnchor.constraint(equalTo: highlightContainer.leadingAnchor),
             highlightTitleLabel.trailingAnchor.constraint(equalTo: highlightContainer.trailingAnchor),
             
             highlightDescLabel.topAnchor.constraint(equalTo: highlightTitleLabel.bottomAnchor, constant: 6),
             highlightDescLabel.leadingAnchor.constraint(equalTo: highlightContainer.leadingAnchor, constant: 12),
             highlightDescLabel.trailingAnchor.constraint(equalTo: highlightContainer.trailingAnchor, constant: -12),
-            highlightDescLabel.bottomAnchor.constraint(equalTo: highlightContainer.bottomAnchor),
-            
-            nextButton.topAnchor.constraint(equalTo: highlightContainer.bottomAnchor, constant: 40),
-            nextButton.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 24),
-            nextButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -24),
-            nextButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -28),
-            nextButton.heightAnchor.constraint(equalToConstant: 56)
+            highlightDescLabel.bottomAnchor.constraint(equalTo: highlightContainer.bottomAnchor)
         ])
-    }
-    
-    // MARK: - Animations
-    
-    private func prepareForAnimation() {
-        let elements = [titleLabel, subtitleLabel, illustrationShadowContainer, highlightContainer, nextButton]
-        for (index, element) in elements.enumerated() {
-            element.alpha = 0
-            element.transform = CGAffineTransform(translationX: 0, y: 30 + CGFloat(index * 10))
-        }
-    }
-    
-    private func animateIn() {
-        let elements = [titleLabel, subtitleLabel, illustrationShadowContainer, highlightContainer, nextButton]
-        
-        for (index, element) in elements.enumerated() {
-            UIView.animate(withDuration: 0.8,
-                           delay: 0.1 + Double(index) * 0.1,
-                           usingSpringWithDamping: 0.8,
-                           initialSpringVelocity: 0.5,
-                           options: .curveEaseOut,
-                           animations: {
-                element.alpha = 1
-                element.transform = .identity
-            }, completion: nil)
-        }
     }
     
     @objc private func didTapNext() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         AnalyticsManager.shared.logOnboardingNextClicked(fromStep: 3)
-        
-        UIView.animate(withDuration: 0.1, animations: {
-            self.nextButton.transform = CGAffineTransform(scaleX: 0.95, y: 0.95)
-        }) { _ in
-            UIView.animate(withDuration: 0.1, animations: {
-                self.nextButton.transform = .identity
-            }) { _ in
-                let nextVC = Onboarding4VC()
-                if let window = self.view.window {
-                    UIView.transition(with: window, duration: 0.45, options: .transitionCrossDissolve, animations: {
-                        window.rootViewController = nextVC
-                    }, completion: nil)
-                }
-            }
-        }
+        OnboardingTransitionHelper.pushRoot(from: self, to: Onboarding4VC())
     }
 }
